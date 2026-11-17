@@ -254,7 +254,10 @@ export default function DashboardHome() {
       </div>
 
       {/* Recent Alerts Section (with Filter Tabs) */}
-      <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm space-y-6">
+      <div
+        id="notifications"
+        className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm space-y-6 scroll-mt-24"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-4">
           <div>
             <div className="flex items-center gap-2">

@@ -5,17 +5,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSidebar } from "@/hooks/useSidebar";
 import { useAuth } from "@/hooks/useAuth";
-import { notifications, instagram, type InstagramAccount } from "@/services/api";
+import { instagram, type InstagramAccount } from "@/services/api";
 import {
   Home,
   BarChart3,
-  UserMinus,
-  TrendingUp,
   LinkIcon,
   Volume2,
   Mic,
   Newspaper,
-  Bell,
   Settings,
   User,
   ChevronLeft,
@@ -30,19 +27,15 @@ interface NavItem {
   href: string;
   icon: React.ElementType;
   requiresAuth?: boolean;
-  showBadge?: boolean;
 }
 
 const navItems: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: Home, requiresAuth: true },
   { label: "Analytics", href: "/dashboard/analytics", icon: BarChart3, requiresAuth: true },
-  { label: "Unfollowers", href: "/dashboard/unfollowers", icon: UserMinus, requiresAuth: true },
-  { label: "Growth Analysis", href: "/dashboard/growth", icon: TrendingUp, requiresAuth: true },
   { label: "Broken Link Analyzer", href: "/dashboard/link-analyzer", icon: LinkIcon, requiresAuth: true },
-  { label: "Audio Loss Detector", href: "/dashboard/audio-detector", icon: Volume2, requiresAuth: true },
-  { label: "Lip-Sync Analyzer", href: "/dashboard/lipsync", icon: Mic, requiresAuth: true },
+  { label: "Audio Loss Detector", href: "/dashboard/audio-loss", icon: Volume2, requiresAuth: true },
+  { label: "Lip-Sync Analyzer", href: "/dashboard/lip-sync", icon: Mic, requiresAuth: true },
   { label: "Trends & News", href: "/dashboard/trends", icon: Newspaper },
-  { label: "Notifications", href: "/dashboard/notifications", icon: Bell, requiresAuth: true, showBadge: true },
 ];
 
 const bottomItems: NavItem[] = [
@@ -54,15 +47,11 @@ export default function Sidebar() {
   const { expanded, toggle, mobileOpen, setMobileOpen } = useSidebar();
   const pathname = usePathname();
   const { user } = useAuth();
-  const [unreadCount, setUnreadCount] = useState<number>(0);
   const [igAccount, setIgAccount] = useState<InstagramAccount | null>(null);
 
   useEffect(() => {
     if (!user) return;
     const fetchStatus = () => {
-      notifications.getSummary()
-        .then((s) => setUnreadCount(s.unread_count))
-        .catch(() => {});
       instagram.getAccount()
         .then((acc) => setIgAccount(acc))
         .catch(() => setIgAccount(null));
@@ -134,27 +123,15 @@ export default function Sidebar() {
               `}
               title={!expanded ? item.label : undefined}
             >
-              <div className="relative shrink-0">
-                <Icon
-                  size={20}
-                  className={`${active ? "text-[#2A9D8F]" : "text-gray-400 group-hover:text-white"}`}
-                />
-                {!expanded && item.showBadge && unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 border border-[#17212B]" />
-                )}
-              </div>
+              <Icon
+                size={20}
+                className={`shrink-0 ${active ? "text-[#2A9D8F]" : "text-gray-400 group-hover:text-white"}`}
+              />
 
               {expanded && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="text-sm font-medium whitespace-nowrap overflow-hidden">
-                    {item.label}
-                  </span>
-                  {item.showBadge && unreadCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500 text-white">
-                      {unreadCount}
-                    </span>
-                  )}
-                </div>
+                <span className="text-sm font-medium whitespace-nowrap overflow-hidden">
+                  {item.label}
+                </span>
               )}
             </Link>
           );
