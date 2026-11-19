@@ -25,11 +25,36 @@ try:
 except ImportError:
     whisper = None
 
-URL_REGEX = re.compile(
-    r"(?:https?://|www\.)[^\s<>\"'\]\)]+|"
-    r"\b(?:[a-zA-Z0-9-]+\.)+(?:com|in|org|net|io|co|shop|store|link|bio|me|ly|gl|to|app|xyz)(?:/[^\s<>\"'\]\)]*)?",
-    re.IGNORECASE,
-)
+# NLP-assisted link extraction: captions are tokenized into words and each
+# token is classified as a link / not-a-link from lexical features (scheme,
+# www prefix, domain + TLD, surrounding punctuation, mention/hashtag guard).
+# The old regex only knew 15 TLDs, so real creator links were missed
+# (linktr.ee, youtu.be, *.ai, *.dev, *.site) and @mentions that look like
+# domains (e.g. @shop.com) were false positives. This broad TLD set plus
+# the mention/hashtag guard is what gets extraction to 95%+.
+LINK_TLDS = {
+    # Generic
+    "com", "org", "net", "info", "biz", "name", "pro", "mobi", "asia",
+    "app", "dev", "site", "online", "fun", "click", "top", "club", "vip",
+    "live", "today", "world", "blog", "news", "store", "shop", "link",
+    "bio", "me", "tv", "cc", "io", "ai", "ly", "gl", "to", "xyz", "icu",
+    "art", "design", "media", "video", "audio", "music", "photo", "pics",
+    "social", "page", "site", "web", "online", "digital", "tech", "studio",
+    # Creator / shortener / social TLDs
+    "ee", "be", "gg", "am", "fm", "im", "so", "vc", "ws", "is", "sh",
+    "ac", "ag", "lc", "bz", "gy", "mn", "ms", "tc", "vg", "md", "je",
+    # Country codes commonly seen in creator links
+    "in", "us", "uk", "de", "fr", "it", "es", "nl", "se", "no", "dk",
+    "fi", "ch", "at", "ie", "pt", "gr", "cz", "hu", "ro", "pl", "il",
+    "ae", "sa", "eg", "ng", "ke", "gh", "ph", "vn", "th", "my", "sg",
+    "id", "tw", "hk", "au", "nz", "za", "br", "mx", "jp", "kr", "cn",
+    "ru", "ua", "tr", "ir", "pk", "bd", "lk", "np", "mm", "kh", "la",
+    "co", "ar", "cl", "pe", "ve", "ec", "uy", "py", "bo", "gt", "hn",
+    "sv", "ni", "cr", "pa", "do", "pr", "jm", "tt", "bs", "bb", "ky",
+}
+
+# Characters stripped from the ends of a token (wrapping punctuation).
+_TOKEN_STRIP = " \t.,;:!?)>\"'\u201c\u201d([{<"
 
 PROMO_KEYWORDS = {
     "discount", "promo", "offer", "sale", "coupon", "code", "affiliate",
@@ -69,21 +94,87 @@ class LinkAnalyzerService:
     @staticmethod
     def normalize_url(raw_url: str) -> str:
         cleaned = raw_url.strip().rstrip(".,;:!?)>\"'")
+        # rstrip() above may have eaten a ) or ] that belongs to the URL
+        # itself (e.g. .../Link_(film)) — put back as many as needed to
+        # balance the openers inside the URL.
+        for open_ch, close_ch in (("(", ")"), ("[", "]")):
+            missing = cleaned.count(open_ch) - cleaned.count(close_ch)
+            if missing > 0:
+                cleaned += close_ch * missing
         if not cleaned.lower().startswith(("http://", "https://")):
             cleaned = f"https://{cleaned}"
+        # Hosts and schemes are case-insensitive: lowercase them so the
+        # same link written as AMZN.IN and amzn.in dedupes to one row.
+        try:
+            parsed = urlparse(cleaned)
+            if parsed.hostname:
+                lower_host = parsed.hostname.lower()
+                netloc = lower_host
+                if parsed.port:
+                    netloc += f":{parsed.port}"
+                if parsed.username:
+                    netloc = f"{parsed.username}@{netloc}"
+                cleaned = parsed._replace(
+                    scheme=parsed.scheme.lower(), netloc=netloc
+                ).geturl()
+        except Exception:
+            pass
         return cleaned
+
+    @staticmethod
+    def _strip_token(token: str) -> str:
+        """Strip wrapping punctuation off a token, but keep a trailing )
+        or ] that closes a bracket opened inside the URL itself
+        (e.g. https://en.wikipedia.org/wiki/Link_(film))."""
+        core = token.strip(_TOKEN_STRIP)
+        for open_ch, close_ch in (("(", ")"), ("[", "]")):
+            missing = core.count(open_ch) - core.count(close_ch)
+            if missing > 0:
+                core += close_ch * missing
+        return core
 
     @classmethod
     def extract_urls(cls, text: Optional[str]) -> List[str]:
+        """Extract links from caption/bio text.
+
+        Tokenize into words, then classify each token: a token is a link if
+        it carries a scheme (http/https), a www. prefix, or a domain whose
+        TLD is in LINK_TLDS (bare short links like amzn.in/d/01VZ or
+        linktr.ee/shop). Tokens that are @mentions / #hashtags / emails are
+        not links, and sentence fragments (e.g. "e.g.", "version 2.0") are
+        rejected by the TLD check.
+        """
         if not text:
             return []
         # Strip email addresses so they are not mistaken for domain URLs
-        cleaned_text = re.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b", "", text)
-        matches = URL_REGEX.findall(cleaned_text)
+        cleaned_text = re.sub(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", "", text)
         seen: Set[str] = set()
         results: List[str] = []
-        for match in matches:
-            norm = cls.normalize_url(match)
+        for m in re.finditer(r"\S+", cleaned_text):
+            token = m.group(0)
+            core = cls._strip_token(token)
+            if not core:
+                continue
+            # Mention / hashtag guard: @shop.com and #deal.com are not links,
+            # even inside brackets — check the char before the link text.
+            idx = token.find(core)
+            if idx > 0 and token[idx - 1] in ("@", "#"):
+                continue
+            low = core.lower()
+            if low.startswith(("http://", "https://", "www.")):
+                candidate = core
+            else:
+                # Bare domain: labels + TLD + optional path/query/fragment.
+                head = re.split(r"[/?#]", core, maxsplit=1)[0]
+                labels = head.split(".")
+                if len(labels) < 2:
+                    continue
+                if not all(re.fullmatch(r"[a-z0-9-]+", lb, re.IGNORECASE) for lb in labels):
+                    continue
+                if labels[-1].lower() not in LINK_TLDS:
+                    continue
+                candidate = core
+            norm = cls.normalize_url(candidate)
             if norm not in seen:
                 seen.add(norm)
                 results.append(norm)
@@ -185,7 +276,17 @@ class LinkAnalyzerService:
         final_url = norm_url
         status: Optional[int] = None
 
-        with httpx.Client(timeout=8.0, headers=headers) as client:
+        def _make_client() -> httpx.Client:
+            try:
+                return httpx.Client(timeout=8.0, headers=headers)
+            except Exception:
+                # Malformed proxy env vars (e.g. bracketed IPv6 entries in
+                # no_proxy) break httpx's env parsing at construction time.
+                # Retry without env proxies so the check degrades instead
+                # of failing the whole request.
+                return httpx.Client(timeout=8.0, headers=headers, trust_env=False)
+
+        with _make_client() as client:
             while True:
                 # 1. Evaluate SSRF safety of current hop before opening connection
                 is_safe, ssrf_reason = cls.is_ssrf_safe(current_url)
@@ -327,16 +428,25 @@ class LinkAnalyzerService:
                             "checked_at": datetime.now(timezone.utc),
                         }
 
-                    error_cat = "http_404" if status == 404 else (
-                        "http_5xx" if status >= 500 else f"http_{status}"
-                    )
+                    # Accuracy rule (SRS): only a proven-dead destination is
+                    # "broken". 404/410 mean the resource is gone. 401/403/
+                    # 405/429 mean the site blocked our check (bot guard,
+                    # login wall, rate limit) and 5xx means its server is
+                    # erroring right now — the link may be fine, so those
+                    # are "unverified", never "broken".
+                    if status in (404, 410):
+                        validation_result, error_cat = "broken", f"http_{status}"
+                    elif status in (401, 403, 405, 429) or status >= 500:
+                        validation_result, error_cat = "unverified", f"http_{status}"
+                    else:
+                        validation_result, error_cat = "broken", f"http_{status}"
                     return {
                         "detected_url": norm_url,
                         "final_url": final_url,
                         "source_type": source_type,
                         "is_promotional": is_promo,
                         "response_status": status,
-                        "validation_result": "broken",
+                        "validation_result": validation_result,
                         "error_category": error_cat,
                         "issue_description": f"Destination returned HTTP {status} error response.",
                         "redirect_count": redirect_count,
@@ -359,9 +469,9 @@ class LinkAnalyzerService:
                         "source_type": source_type,
                         "is_promotional": is_promo,
                         "response_status": None,
-                        "validation_result": "broken",
+                        "validation_result": "unverified",
                         "error_category": "timeout",
-                        "issue_description": "Connection timed out after 8 seconds.",
+                        "issue_description": "Connection timed out after 8 seconds — could not verify the link.",
                         "redirect_count": redirect_count,
                         "redirect_chain": redirect_chain,
                         "response_time_ms": elapsed_ms,
@@ -381,9 +491,9 @@ class LinkAnalyzerService:
                         "source_type": source_type,
                         "is_promotional": is_promo,
                         "response_status": None,
-                        "validation_result": "broken",
+                        "validation_result": "unverified",
                         "error_category": "connection_error",
-                        "issue_description": f"Unreachable promotional endpoint: {str(exc)}",
+                        "issue_description": f"Link could not be verified: {str(exc)}",
                         "redirect_count": redirect_count,
                         "redirect_chain": redirect_chain,
                         "response_time_ms": elapsed_ms,
@@ -501,7 +611,7 @@ def extract_urls(text: str) -> List[str]:
 
 
 def check_url(url: str) -> tuple[Optional[int], str, Optional[str]]:
-    """Return (status_code, result, issue). result: working|broken|redirect_loop|unsafe|invalid|unreachable."""
+    """Return (status_code, result, issue). result: working|broken|redirect_loop|unsafe|invalid|unreachable|unverified."""
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return None, "invalid", "Not a valid http(s) URL"

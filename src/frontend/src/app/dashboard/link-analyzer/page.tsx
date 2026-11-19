@@ -2,231 +2,285 @@
 
 import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { notifications, links, type IssueNotification, type LinkReport } from "@/services/api";
-import { Link as LinkIcon, AlertTriangle, CheckCircle2, Loader2, Search, RefreshCw, BellRing, Play, Bug, ExternalLink } from "lucide-react";
+import {
+  instagram,
+  notifications,
+  links,
+  type IssueNotification,
+  type LinkReport,
+} from "@/services/api";
+import {
+  Link as LinkIcon,
+  AlertTriangle,
+  CheckCircle2,
+  HelpCircle,
+  Loader2,
+  RefreshCw,
+  ExternalLink,
+} from "lucide-react";
+
+function resultBadge(result: string) {
+  // Backend vocabulary (see src/types/index.ts ValidationResult):
+  // a healthy link is "working", never "active".
+  if (result === "working" || result === "active")
+    return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (result === "broken")
+    return "bg-red-50 text-red-700 border-red-200";
+  if (result === "suspicious" || result === "unsafe")
+    return "bg-amber-50 text-amber-700 border-amber-200";
+  if (result === "unverified")
+    return "bg-slate-100 text-slate-700 border-slate-300";
+  return "bg-gray-50 text-gray-600 border-gray-200";
+}
+
+function chainDisplay(report: LinkReport): string {
+  const chain = report.redirect_chain;
+  const hops = Array.isArray(chain) ? chain : chain ? [chain] : [];
+  if (hops.length <= 1) return "No redirects";
+  return hops.join(" → ");
+}
 
 function LinkAnalyzerContent() {
   const searchParams = useSearchParams();
-  const targetMediaId = searchParams.get("media_id");
   const targetIssueId = searchParams.get("issue_id");
 
+  const [reports, setReports] = useState<LinkReport[]>([]);
   const [catalogItems, setCatalogItems] = useState<IssueNotification[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [scanningProfile, setScanningProfile] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "unresolved" | "resolved">("all");
+  const [loading, setLoading] = useState(true);
+  const [scanning, setScanning] = useState(false);
 
-  // Manual Tester State
-  const [manualInput, setManualInput] = useState("");
-  const [isAnalyzing, setIsAnalyzing] = useState(false);
-  const [manualResults, setManualResults] = useState<LinkReport[]>([]);
-  const [manualError, setManualError] = useState("");
-
-  const loadCatalog = async () => {
-    setCatalogLoading(true);
+  const loadData = async () => {
+    setLoading(true);
     try {
-      const data = await notifications.getCatalog("broken_link");
-      setCatalogItems(data || []);
+      const [reps, cat] = await Promise.all([
+        links.getReports(0, 200),
+        notifications.getCatalog("broken_link"),
+      ]);
+      setReports(
+        [...(reps || [])].sort(
+          (a, b) =>
+            new Date(b.checked_at).getTime() - new Date(a.checked_at).getTime()
+        )
+      );
+      setCatalogItems(cat || []);
     } catch {
       // ignore
     } finally {
-      setCatalogLoading(false);
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadCatalog();
-  }, [targetIssueId, targetMediaId]);
+    loadData();
+  }, []);
 
-  const handleProfileRescan = async () => {
-    setScanningProfile(true);
+  const handleProfileScan = async () => {
+    setScanning(true);
     try {
-      await notifications.triggerScan();
-      await loadCatalog();
+      await instagram.sync();
+      await loadData();
     } catch {
       // ignore
     } finally {
-      setScanningProfile(false);
+      setScanning(false);
     }
   };
 
-  const handleManualAnalyze = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualInput.trim()) return;
-    setIsAnalyzing(true);
-    setManualError("");
-    setManualResults([]);
-    
-    try {
-      // If it starts with http, pass as url, otherwise pass as raw caption text
-      const isUrl = manualInput.trim().startsWith("http");
-      const res = await links.analyze(isUrl ? { urls: [manualInput.trim()] } : { text: manualInput });
-      setManualResults(res);
-      if (res.length === 0) {
-        setManualError("No detectable links found in that text.");
-      }
-    } catch (err: any) {
-      setManualError(err.detail || "Failed to analyze the link. Backend might be unreachable.");
-    } finally {
-      setIsAnalyzing(false);
-    }
-  };
+  const totalLinks = reports.length;
+  const validLinks = reports.filter((r) => r.response_status === 200).length;
+  const brokenLinks = reports.filter(
+    (r) => r.validation_result === "broken"
+  ).length;
+  const unverifiedLinks = reports.filter(
+    (r) => r.validation_result === "unverified"
+  ).length;
 
-  const filteredCatalog = catalogItems.filter((item) => {
-    if (statusFilter === "unresolved" && item.is_resolved) return false;
-    if (statusFilter === "resolved" && !item.is_resolved) return false;
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      item.title.toLowerCase().includes(q) ||
-      (item.detected_url && item.detected_url.toLowerCase().includes(q)) ||
-      (item.media?.caption && item.media.caption.toLowerCase().includes(q))
-    );
-  });
+  const counters = [
+    { label: "Total Links Scanned", value: totalLinks, icon: LinkIcon, iconColor: "text-[#2A9D8F]" },
+    { label: "Valid 200 OK Links", value: validLinks, icon: CheckCircle2, iconColor: "text-emerald-600" },
+    { label: "Broken 404 / Timeout Links", value: brokenLinks, icon: AlertTriangle, iconColor: "text-red-600" },
+    { label: "Unverified Links", value: unverifiedLinks, icon: HelpCircle, iconColor: "text-slate-500" },
+  ];
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#2A9D8F]/10 text-[#2A9D8F] text-[11px] font-bold mb-2">
-            <BellRing size={12} /> Automated Link Auditor
-          </div>
           <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
-            Broken Promotional Link Analyzer
+            Broken Link Analyzer
           </h1>
           <p className="text-xs text-[#636E72] mt-1">
-            Detect 404s, affiliate redirect loops, and blocked domains in your Bio and Reel captions.
+            Bio link and Reel caption links, checked every time you run a
+            profile scan.
           </p>
         </div>
+        <button
+          onClick={handleProfileScan}
+          disabled={scanning || loading}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-[#2A9D8F] transition-colors disabled:opacity-50 shrink-0"
+        >
+          <RefreshCw size={14} className={scanning ? "animate-spin" : ""} />
+          {scanning ? "Scanning..." : "Run Profile Scan"}
+        </button>
       </div>
 
-      {/* MANUAL TESTER WIDGET (No followers required) */}
-      <div className="p-6 rounded-3xl bg-white border border-[#2A9D8F]/30 shadow-md relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-50 rounded-full blur-3xl opacity-50 -mr-20 -mt-20 pointer-events-none" />
-        <div className="relative">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-2 bg-emerald-100 text-emerald-700 rounded-xl">
-              <Bug size={20} />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-[#17212B]">Test Any Link Manually (0 Followers Needed)</h2>
-              <p className="text-xs text-[#636E72]">Paste a Bio URL, sponsor link, or full Reel caption below for an instant real-time audit.</p>
-            </div>
-          </div>
-          
-          <form onSubmit={handleManualAnalyze} className="flex flex-col sm:flex-row gap-3">
-            <input
-              type="text"
-              placeholder="e.g. https://my-affiliate.com/promo or paste full caption..."
-              value={manualInput}
-              onChange={(e) => setManualInput(e.target.value)}
-              className="flex-1 bg-[#F7F8F5] border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-[#2A9D8F]/30 focus:border-[#2A9D8F] outline-none transition-all"
-            />
-            <button
-              type="submit"
-              disabled={isAnalyzing || !manualInput.trim()}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#2A9D8F] text-white font-bold text-sm hover:bg-[#238478] transition-all disabled:opacity-50 shrink-0 shadow-sm"
-            >
-              {isAnalyzing ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
-              Analyze Now
-            </button>
-          </form>
-
-          {manualError && (
-            <p className="mt-3 text-xs text-red-600 font-medium">{manualError}</p>
-          )}
-
-          {manualResults.length > 0 && (
-            <div className="mt-6 space-y-3 border-t border-gray-100 pt-4">
-              <p className="text-xs font-bold text-[#17212B] uppercase tracking-wider mb-2">Live Analysis Results</p>
-              {manualResults.map((res, idx) => (
-                <div key={idx} className={`p-4 rounded-xl border flex items-center justify-between gap-4 ${res.validation_result === 'active' ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold truncate text-[#17212B]">{res.detected_url}</p>
-                    <div className="flex items-center gap-3 mt-1 text-[11px] font-mono">
-                      <span className={res.validation_result === 'active' ? 'text-emerald-700' : 'text-red-700'}>
-                        Status: {res.response_status || 'ERR'} ({res.validation_result.toUpperCase()})
-                      </span>
-                      {res.final_url && res.final_url !== res.detected_url && (
-                        <span className="text-gray-500 truncate">Redirects to: {res.final_url}</span>
-                      )}
-                    </div>
-                  </div>
-                  <a href={res.detected_url} target="_blank" rel="noreferrer" className="p-2 bg-white rounded-lg border border-gray-200 hover:bg-gray-50 text-gray-500 transition-colors">
-                    <ExternalLink size={16} />
-                  </a>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Connected Profile Automated Catalog */}
-      <div className="pt-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-red-50 text-red-600">
-              <LinkIcon size={18} />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-[#17212B]">Automated Profile Alerts ({filteredCatalog.length})</h2>
-              <p className="text-xs text-[#636E72]">Syncs automatically with your connected Instagram profile</p>
-            </div>
-          </div>
-          
-          <button
-            onClick={handleProfileRescan}
-            disabled={scanningProfile || catalogLoading}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#17212B] text-white hover:bg-gray-800 transition-colors disabled:opacity-50"
+      {/* Summary counters */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {counters.map((card) => (
+          <div
+            key={card.label}
+            className="p-5 rounded-2xl bg-white border border-gray-100 shadow-sm"
           >
-            <RefreshCw size={14} className={scanningProfile ? "animate-spin" : ""} />
-            {scanningProfile ? "Scanning..." : "Run Profile Scan"}
-          </button>
-        </div>
-
-        {catalogLoading ? (
-          <div className="py-20 text-center text-xs text-[#636E72]">
-            <Loader2 size={24} className="animate-spin mx-auto mb-2 text-[#2A9D8F]" />
-            Fetching automated audit history...
+            <div className="flex items-center justify-between text-[#636E72]">
+              <span className="text-xs font-semibold uppercase tracking-wider">
+                {card.label}
+              </span>
+              <card.icon size={18} className={card.iconColor} />
+            </div>
+            <p className="mt-4 text-3xl font-bold text-[#17212B]">
+              {loading ? "—" : card.value.toLocaleString()}
+            </p>
           </div>
-        ) : filteredCatalog.length === 0 ? (
-          <div className="py-16 text-center bg-white rounded-3xl border border-gray-100 p-8 space-y-2">
-            <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
-            <p className="font-bold text-sm text-[#17212B]">No Broken Links Detected in Profile</p>
-            <p className="text-xs text-gray-400">All scanned promotional links across your Reels and Bio are healthy.</p>
+        ))}
+      </div>
+
+      {/* Scanned links from the profile sync */}
+      <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
+        <h2 className="text-base font-bold text-[#17212B]">
+          Scanned Links — Bio &amp; Reel Captions
+        </h2>
+        <p className="text-xs text-[#636E72] mt-0.5">
+          Every link found in the synced profile, most recently checked first
+        </p>
+
+        {loading ? (
+          <p className="text-xs text-[#636E72] py-10 text-center">
+            <Loader2 size={20} className="animate-spin mx-auto mb-2 text-[#2A9D8F]" />
+            Loading scanned links...
+          </p>
+        ) : reports.length === 0 ? (
+          <div className="py-12 text-center space-y-2">
+            <CheckCircle2 size={32} className="mx-auto text-emerald-500" />
+            <p className="font-bold text-sm text-[#17212B]">
+              No links scanned yet
+            </p>
+            <p className="text-xs text-gray-400">
+              Press Run Profile Scan to check the bio link and all Reel caption
+              links.
+            </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {filteredCatalog.map((item) => (
-              <div key={item.id} className={`p-4 rounded-2xl bg-white border ${item.is_resolved ? 'border-emerald-100 bg-emerald-50/10' : 'border-gray-200'}`}>
-                <div className="flex justify-between items-start gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-[10px] font-mono text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">
-                        {item.media?.platform_media_id || "Profile Bio"}
-                      </span>
-                      {item.is_resolved ? (
-                        <span className="text-[10px] font-bold text-emerald-600 flex items-center gap-1"><CheckCircle2 size={12}/> Resolved</span>
-                      ) : (
-                        <span className="text-[10px] font-bold text-red-600 flex items-center gap-1"><AlertTriangle size={12}/> Flagged</span>
+          <div className="overflow-x-auto mt-5">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-[#636E72] border-b border-gray-100">
+                  <th className="py-2 pr-4 font-semibold">Link</th>
+                  <th className="py-2 pr-4 font-semibold">Source</th>
+                  <th className="py-2 pr-4 font-semibold">HTTP</th>
+                  <th className="py-2 pr-4 font-semibold">Result</th>
+                  <th className="py-2 pr-4 font-semibold">Redirects</th>
+                  <th className="py-2 font-semibold">Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reports.map((r) => (
+                  <tr
+                    key={r.id}
+                    className="border-b border-gray-50 last:border-0 align-top"
+                  >
+                    <td className="py-3 pr-4 max-w-xs">
+                      <p className="text-xs font-medium text-[#17212B] break-all">
+                        {r.detected_url}
+                      </p>
+                      {r.final_url && r.final_url !== r.detected_url && (
+                        <p className="text-[11px] text-[#636E72] break-all mt-0.5">
+                          → {r.final_url}
+                        </p>
                       )}
-                    </div>
-                    <h3 className="font-bold text-sm text-[#17212B] truncate">{item.title}</h3>
-                    <p className="text-xs text-[#636E72] line-clamp-1 mt-1 break-all">
-                      Found: {item.detected_url}
-                    </p>
-                  </div>
-                  {item.media?.thumbnail_url && (
-                    <img src={item.media.thumbnail_url} alt="Thumbnail" className="w-12 h-12 rounded-lg object-cover border border-gray-100 shrink-0" />
-                  )}
-                </div>
-              </div>
-            ))}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#F7F8F5] text-[#636E72] border border-gray-200">
+                        {r.source_type}
+                      </span>
+                    </td>
+                    <td className="py-3 pr-4 text-xs font-mono font-semibold text-[#17212B]">
+                      {r.response_status ?? "—"}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${resultBadge(
+                          r.validation_result
+                        )}`}
+                      >
+                        {r.validation_result}
+                      </span>
+                    </td>
+                    <td className="py-3 pr-4 text-[11px] text-[#636E72] font-mono max-w-xs break-all">
+                      {chainDisplay(r)}
+                    </td>
+                    <td className="py-3 text-xs text-[#636E72] whitespace-nowrap">
+                      {r.response_time_ms != null
+                        ? `${r.response_time_ms.toFixed(0)} ms`
+                        : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
+
+      {/* Flagged broken-link issues */}
+      {catalogItems.length > 0 && (
+        <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
+          <h2 className="text-base font-bold text-[#17212B]">
+            Flagged Broken Links ({catalogItems.length})
+          </h2>
+          <p className="text-xs text-[#636E72] mt-0.5">
+            Open alerts raised by the profile scan
+          </p>
+          <div className="mt-4 space-y-3">
+            {catalogItems.map((item) => (
+              <div
+                key={item.id}
+                className={`flex flex-col sm:flex-row sm:items-center gap-2 p-4 rounded-2xl border ${
+                  targetIssueId === String(item.id)
+                    ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/30"
+                    : "border-gray-100"
+                }`}
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold text-[#17212B]">
+                    {item.title}
+                  </p>
+                  <p className="text-xs text-[#636E72] break-all mt-0.5">
+                    {item.detected_url}
+                  </p>
+                </div>
+                <span
+                  className={`text-[11px] font-semibold px-2 py-1 rounded-full shrink-0 ${
+                    item.is_resolved
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-red-50 text-red-700"
+                  }`}
+                >
+                  {item.is_resolved ? "Resolved" : "Flagged"}
+                </span>
+                <a
+                  href={item.detected_url || "#"}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#2A9D8F] hover:underline shrink-0"
+                >
+                  Open link <ExternalLink size={12} />
+                </a>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

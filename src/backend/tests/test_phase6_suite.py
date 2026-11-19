@@ -125,13 +125,14 @@ def test_http_404_and_timeout_detection(monkeypatch):
     # Mock SSRF safety check to simulate a resolved public domain
     monkeypatch.setattr(LinkAnalyzerService, "is_ssrf_safe", lambda url: (True, None))
 
-    # 1. Test timeout handling
+    # 1. Test timeout handling — SRS rule: timeout is NOT broken, it is
+    # unverified (the site may be fine; we just could not reach it).
     def mock_timeout_get(*args, **kwargs):
         raise httpx.TimeoutException("Connection timed out after 8 seconds.")
 
     monkeypatch.setattr(httpx.Client, "get", mock_timeout_get)
     timeout_res = LinkAnalyzerService.validate_url("https://delayed-partner-site.com/sale")
-    assert timeout_res["validation_result"] == "broken"
+    assert timeout_res["validation_result"] == "unverified"
     assert timeout_res["error_category"] == "timeout"
     assert "timed out" in timeout_res["issue_description"]
 

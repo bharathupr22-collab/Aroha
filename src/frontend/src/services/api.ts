@@ -1,4 +1,4 @@
-﻿// AROHA API service â€“ centralised HTTP client for backend communication
+﻿﻿﻿// AROHA API service â€“ centralised HTTP client for backend communication
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 interface ApiOptions extends RequestInit {
@@ -173,6 +173,36 @@ export interface AnalyticsData {
   [key: string]: number | undefined;
 }
 
+// Raw /instagram/analytics payload, including the relationships object.
+// (getAnalytics() flattens metric objects to plain numbers, which would
+// turn `relationships` into NaN, so pages that need it use getAnalyticsRaw.)
+export interface Relationships {
+  mutuals_count: number;
+  mutuals: unknown[];
+  dont_follow_back_count: number;
+  dont_follow_back: unknown[];
+  recent_unfollowers_count: number;
+  recent_unfollowers: unknown[];
+  note?: string;
+}
+
+export interface AnalyticsMetric {
+  value?: number;
+  captured_at?: string;
+  source?: string;
+}
+
+export interface AnalyticsRaw {
+  followers_count?: AnalyticsMetric;
+  follows_count?: AnalyticsMetric;
+  media_count?: AnalyticsMetric;
+  reach?: AnalyticsMetric;
+  engagement_rate?: AnalyticsMetric;
+  audit_summary?: Record<string, unknown>;
+  relationships?: Relationships;
+  [key: string]: unknown;
+}
+
 export const instagram = {
   connectCustomAccount(data: { username?: string; access_token?: string; external_url?: string }) {
     return request<{ connected: boolean; username: string; platform_user_id: string }>("/instagram/connect-account", {
@@ -196,7 +226,19 @@ export const instagram = {
   },
 
   sync() {
-    return request<{ detail: string }>("/instagram/sync", {
+    return request<{
+      detail: string;
+      followers_count?: number;
+      following_count?: number;
+      media_count?: number;
+      relationships?: Relationships;
+      audit?: {
+        status: string;
+        audited_media_count: number;
+        new_issues_detected: number;
+        existing_issues_updated: number;
+      };
+    }>("/instagram/sync", {
       method: "POST",
     });
   },
@@ -212,6 +254,10 @@ export const instagram = {
       out[k] = typeof v === "object" && v !== null && "value" in v ? Number(v.value ?? 0) : Number(v ?? 0);
     }
     return out;
+  },
+
+  getAnalyticsRaw() {
+    return request<AnalyticsRaw>("/instagram/analytics");
   },
 
   getMedia() {
@@ -232,6 +278,9 @@ export interface LinkReport {
   error_category?: string | null;
   issue_description: string | null;
   checked_at: string;
+  redirect_count?: number;
+  redirect_chain?: string[] | string | null;
+  response_time_ms?: number | null;
 }
 
 export const links = {
@@ -315,11 +364,28 @@ export interface LipSyncReport {
   created_at: string;
 }
 
+export interface LipSyncAnalyzeResult {
+  status: string;
+  offset_ms: number;
+  confidence: number;
+  mouth_landmarks: number;
+  diagnostic: string;
+}
+
 export const lipsync = {
   upload(file: File) {
     const formData = new FormData();
     formData.append("file", file);
     return request<{ job_id: number }>("/lipsync/upload", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  analyze(file: File) {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<LipSyncAnalyzeResult>("/lipsync/analyze", {
       method: "POST",
       body: formData,
     });

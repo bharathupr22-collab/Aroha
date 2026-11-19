@@ -1,4 +1,4 @@
-﻿"use client";
+﻿﻿"use client";
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
@@ -54,15 +54,6 @@ export default function Navbar() {
     window.location.href = "/";
   };
 
-  const handleBellClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (pathname !== "/dashboard") return;
-    const target = document.getElementById("notifications");
-    if (!target) return;
-    e.preventDefault();
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
-    window.history.replaceState(null, "", "/dashboard#notifications");
-  };
-
   return (
     <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-gray-200/60">
       <div className="flex items-center h-16 px-4 gap-4">
@@ -111,7 +102,6 @@ export default function Navbar() {
           {user && (
             <Link
               href="/dashboard#notifications"
-              onClick={handleBellClick}
               className="relative p-2 rounded-lg hover:bg-gray-100 transition-colors"
               aria-label="Notifications"
             >

@@ -1,27 +1,24 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { news, type NewsArticle, type CategoryCount, ApiError } from "@/services/api";
+import { news, type NewsArticle } from "@/services/api";
 import {
   Newspaper,
   Search,
   RefreshCw,
   ExternalLink,
-  Tag,
-  Sparkles,
-  TrendingUp,
   Clock,
-  Layers,
 } from "lucide-react";
 
+// Pill labels are the user's words; values are the backend's real categories
+// (see news router CATEGORY_KEYWORDS): "algorithm" covers Reels ranking &
+// reach, "policy" covers music licensing & copyright rules, "features"
+// covers platform launches & updates such as Meta API changes.
 const CATEGORIES = [
-  { id: "", label: "All News" },
-  { id: "instagram", label: "Instagram Updates" },
-  { id: "reels", label: "Reels & Formats" },
-  { id: "marketing", label: "Social Marketing" },
-  { id: "ai", label: "AI & Creator Tech" },
-  { id: "policy", label: "Algorithm & Policy" },
-  { id: "general", label: "Industry Trends" },
+  { id: "", label: "All" },
+  { id: "algorithm", label: "Reels Algorithm" },
+  { id: "policy", label: "Audio Copyright" },
+  { id: "features", label: "Meta API" },
 ];
 
 export default function TrendsPage() {
@@ -74,23 +71,22 @@ export default function TrendsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
-            Social Media Trends & Industry Intelligence
+            Creator Trends &amp; News
           </h1>
           <p className="text-xs text-[#636E72] mt-1">
-            Pinterest-style live masonry feed of algorithm updates, viral formats, and creator economy news
+            Live feed of Reels algorithm updates, audio copyright rules, and
+            Meta platform changes
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleRefreshFeed}
-            disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-white border border-gray-200 text-[#17212B] hover:bg-gray-50 shadow-sm transition-colors disabled:opacity-50"
-          >
-            <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
-            {refreshing ? "Fetching RSS..." : "Refresh Feeds"}
-          </button>
-        </div>
+        <button
+          onClick={handleRefreshFeed}
+          disabled={refreshing}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-white border border-gray-200 text-[#17212B] hover:bg-gray-50 shadow-sm transition-colors disabled:opacity-50 shrink-0"
+        >
+          <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
+          {refreshing ? "Fetching..." : "Refresh Feeds"}
+        </button>
       </div>
 
       {/* Search & Category Filter Pills */}
@@ -101,7 +97,7 @@ export default function TrendsPage() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Instagram algorithms, Reels features, monetization..."
+            placeholder="Search algorithm updates, audio copyright, Meta API..."
             className="w-full pl-10 pr-24 py-2.5 bg-white border border-gray-200 rounded-full text-xs text-[#2D3436] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#2A9D8F]/30 focus:border-[#2A9D8F] shadow-sm transition-all"
           />
           <button
@@ -116,7 +112,7 @@ export default function TrendsPage() {
         <div className="flex flex-wrap items-center gap-2">
           {CATEGORIES.map((cat) => (
             <button
-              key={cat.id}
+              key={cat.id || "all"}
               onClick={() => setSelectedCat(cat.id)}
               className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all shadow-sm ${
                 selectedCat === cat.id
@@ -130,20 +126,20 @@ export default function TrendsPage() {
         </div>
       </div>
 
-      {/* Masonry Grid Feed */}
+      {/* Feed */}
       {loading ? (
         <div className="py-20 text-center text-xs text-[#636E72]">
           <RefreshCw size={28} className="animate-spin mx-auto mb-2 text-[#2A9D8F]" />
-          Aggregating verified industry publications...
+          Loading the latest creator news...
         </div>
       ) : articles.length === 0 ? (
         <div className="py-20 text-center text-xs text-[#636E72] bg-white rounded-3xl border border-gray-100 p-8">
           <Newspaper size={36} className="mx-auto mb-3 text-gray-300" />
           <p className="font-semibold text-sm text-[#17212B]">No articles match your query</p>
-          <p className="mt-1">Try switching categories or click &ldquo;Refresh Feeds&rdquo; to pull latest dispatches.</p>
+          <p className="mt-1">Try a different category or search, or press Refresh Feeds.</p>
         </div>
       ) : (
-        <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-6 space-y-6">
+        <div className="columns-1 sm:columns-2 lg:columns-3 gap-6 space-y-6">
           {articles.map((item) => (
             <div
               key={item.id}
@@ -197,4 +193,3 @@ export default function TrendsPage() {
     </div>
   );
 }
-

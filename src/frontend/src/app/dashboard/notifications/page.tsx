@@ -175,9 +175,9 @@ export default function NotificationsPage() {
       return `/dashboard/link-analyzer?${qs}`;
     }
     if (item.issue_category === "audio_loss") {
-      return `/dashboard/audio-detector?${qs}`;
+      return `/dashboard/audio-loss?${qs}`;
     }
-    return `/dashboard/lipsync?${qs}`;
+    return `/dashboard/lip-sync?${qs}`;
   };
 
   return (

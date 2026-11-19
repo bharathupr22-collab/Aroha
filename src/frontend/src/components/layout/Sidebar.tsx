@@ -1,11 +1,11 @@
-﻿"use client";
+﻿﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSidebar } from "@/hooks/useSidebar";
 import { useAuth } from "@/hooks/useAuth";
-import { instagram, type InstagramAccount } from "@/services/api";
+import { notifications, instagram, type InstagramAccount } from "@/services/api";
 import {
   Home,
   BarChart3,
@@ -27,6 +27,7 @@ interface NavItem {
   href: string;
   icon: React.ElementType;
   requiresAuth?: boolean;
+  showBadge?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -47,11 +48,15 @@ export default function Sidebar() {
   const { expanded, toggle, mobileOpen, setMobileOpen } = useSidebar();
   const pathname = usePathname();
   const { user } = useAuth();
+  const [unreadCount, setUnreadCount] = useState<number>(0);
   const [igAccount, setIgAccount] = useState<InstagramAccount | null>(null);
 
   useEffect(() => {
     if (!user) return;
     const fetchStatus = () => {
+      notifications.getSummary()
+        .then((s) => setUnreadCount(s.unread_count))
+        .catch(() => {});
       instagram.getAccount()
         .then((acc) => setIgAccount(acc))
         .catch(() => setIgAccount(null));
@@ -123,15 +128,27 @@ export default function Sidebar() {
               `}
               title={!expanded ? item.label : undefined}
             >
-              <Icon
-                size={20}
-                className={`shrink-0 ${active ? "text-[#2A9D8F]" : "text-gray-400 group-hover:text-white"}`}
-              />
+              <div className="relative shrink-0">
+                <Icon
+                  size={20}
+                  className={`${active ? "text-[#2A9D8F]" : "text-gray-400 group-hover:text-white"}`}
+                />
+                {!expanded && item.showBadge && unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 border border-[#17212B]" />
+                )}
+              </div>
 
               {expanded && (
-                <span className="text-sm font-medium whitespace-nowrap overflow-hidden">
-                  {item.label}
-                </span>
+                <div className="flex items-center justify-between flex-1 min-w-0">
+                  <span className="text-sm font-medium whitespace-nowrap overflow-hidden">
+                    {item.label}
+                  </span>
+                  {item.showBadge && unreadCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500 text-white">
+                      {unreadCount}
+                    </span>
+                  )}
+                </div>
               )}
             </Link>
           );

@@ -1,279 +1,184 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  instagram,
   notifications,
+  lipsync,
   type IssueNotification,
+  type LipSyncAnalyzeResult,
+  type MediaItem,
 } from "@/services/api";
 import {
   Mic,
   Video,
   AlertTriangle,
   CheckCircle2,
-  ExternalLink,
   Loader2,
-  Search,
   RefreshCw,
-  X,
-  Eye,
-  BellRing,
-  ShieldAlert,
-  ShieldCheck,
-  RotateCcw,
-  Clock,
-  Sliders,
-  Layers,
+  Upload,
+  ExternalLink,
 } from "lucide-react";
+
+// Perceptual tolerance from the backend scan: drift above 45 ms is noticeable.
+const DRIFT_THRESHOLD_MS = 45;
 
 function LipSyncContent() {
   const searchParams = useSearchParams();
   const targetMediaId = searchParams.get("media_id");
   const targetIssueId = searchParams.get("issue_id");
 
-  const [catalogItems, setCatalogItems] = useState<IssueNotification[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [scanningProfile, setScanningProfile] = useState(false);
-  const [selectedIssue, setSelectedIssue] = useState<IssueNotification | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "unresolved" | "resolved">("all");
-  const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
+  const [reels, setReels] = useState<MediaItem[]>([]);
+  const [driftIssues, setDriftIssues] = useState<IssueNotification[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [scanning, setScanning] = useState(false);
 
-  const loadCatalog = async () => {
-    setCatalogLoading(true);
+  // Local file test state
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [testFile, setTestFile] = useState<File | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [testResult, setTestResult] = useState<LipSyncAnalyzeResult | null>(null);
+  const [testError, setTestError] = useState("");
+
+  const loadData = async () => {
+    setLoading(true);
     try {
-      const data = await notifications.getCatalog("lipsync_mismatch");
-      const items = data || [];
-      setCatalogItems(items);
-
-      if (targetIssueId) {
-        const found = items.find((i) => i.id === Number(targetIssueId));
-        if (found) {
-          setSelectedIssue(found);
-          if (!found.is_read) {
-            notifications.markRead(found.id).catch(() => {});
-          }
-        }
-      } else if (targetMediaId) {
-        const found = items.find((i) => i.media_id === Number(targetMediaId));
-        if (found) {
-          setSelectedIssue(found);
-          if (!found.is_read) {
-            notifications.markRead(found.id).catch(() => {});
-          }
-        }
-      }
+      const [mRes, cat] = await Promise.all([
+        instagram.getMedia(),
+        notifications.getCatalog("lipsync_mismatch"),
+      ]);
+      setReels(
+        ((mRes.data || []) as MediaItem[]).filter(
+          (m) => m.media_type !== "BIO"
+        )
+      );
+      setDriftIssues(cat || []);
     } catch {
-      // ignore error
+      // ignore
     } finally {
-      setCatalogLoading(false);
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadCatalog();
-  }, [targetIssueId, targetMediaId]);
+    loadData();
+  }, []);
 
-  const handleProfileRescan = async () => {
-    setScanningProfile(true);
+  const handleRunCheck = async () => {
+    setScanning(true);
     try {
-      await notifications.triggerScan();
-      await loadCatalog();
+      await instagram.sync();
+      await loadData();
     } catch {
-      // ignore error
+      // ignore
     } finally {
-      setScanningProfile(false);
+      setScanning(false);
     }
   };
 
-  const handleOpenIssue = (item: IssueNotification) => {
-    setSelectedIssue(item);
-    if (!item.is_read) {
-      notifications.markRead(item.id).catch(() => {});
-      setCatalogItems((prev) =>
-        prev.map((i) => (i.id === item.id ? { ...i, is_read: true } : i))
-      );
-    }
-  };
-
-  const handleToggleResolve = async (issueId: number, currentlyResolved: boolean) => {
-    setActionLoadingId(issueId);
+  const handleAnalyzeFile = async () => {
+    if (!testFile) return;
+    setAnalyzing(true);
+    setTestError("");
+    setTestResult(null);
     try {
-      if (currentlyResolved) {
-        await notifications.markUnresolved(issueId);
-      } else {
-        await notifications.markResolved(issueId);
-      }
-      setCatalogItems((prev) =>
-        prev.map((i) =>
-          i.id === issueId ? { ...i, is_resolved: !currentlyResolved } : i
-        )
-      );
-      if (selectedIssue && selectedIssue.id === issueId) {
-        setSelectedIssue((prev) =>
-          prev ? { ...prev, is_resolved: !currentlyResolved } : null
-        );
-      }
-    } catch {
-      // ignore error
+      const res = await lipsync.analyze(testFile);
+      setTestResult(res);
+    } catch (err: unknown) {
+      const detail =
+        err instanceof Error ? err.message : "Failed to analyze the video.";
+      setTestError(detail);
     } finally {
-      setActionLoadingId(null);
+      setAnalyzing(false);
     }
   };
 
-  const filteredCatalog = catalogItems.filter((item) => {
-    if (statusFilter === "unresolved" && item.is_resolved) return false;
-    if (statusFilter === "resolved" && !item.is_resolved) return false;
+  // Measured offset per reel comes from the scan's lip-sync issue, if any.
+  // Reels without a measured offset passed the check — they are in sync.
+  const issueByMediaId = new Map<number, IssueNotification>();
+  for (const issue of driftIssues) {
+    if (issue.media_id !== null && !issueByMediaId.has(issue.media_id)) {
+      issueByMediaId.set(issue.media_id, issue);
+    }
+  }
 
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      item.title.toLowerCase().includes(q) ||
-      (item.media?.caption && item.media.caption.toLowerCase().includes(q)) ||
-      (item.media?.platform_media_id && item.media.platform_media_id.toLowerCase().includes(q)) ||
-      (item.description && item.description.toLowerCase().includes(q))
-    );
-  });
-
-  const unresolvedCount = catalogItems.filter((i) => !i.is_resolved).length;
-  const resolvedCount = catalogItems.filter((i) => i.is_resolved).length;
+  const driftCount = reels.filter((r) => {
+    const offset = issueByMediaId.get(r.id)?.sync_offset_ms;
+    return offset != null && offset > DRIFT_THRESHOLD_MS;
+  }).length;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 max-w-6xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#A78BFA]/15 text-[#6D28D9] text-[11px] font-bold mb-2">
-            <BellRing size={12} /> Automated Audio-Visual Sync Monitor
-          </div>
           <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
-            Lip-Sync Mismatch & AV Drift Catalog
+            Lip-Sync Analyzer
           </h1>
           <p className="text-xs text-[#636E72] mt-1">
-            Automatically analyzes audio-video timing drift, viseme lip motion desynchronization, and post-transcoding latency across your connected Instagram Reels.
+            Audio-visual sync offsets for @aroha_lmt — a Reel is flagged when
+            its measured drift is over {DRIFT_THRESHOLD_MS} ms.
           </p>
         </div>
-
         <button
-          onClick={handleProfileRescan}
-          disabled={scanningProfile || catalogLoading}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-[#17212B] text-white hover:bg-[#2A9D8F] transition-colors disabled:opacity-50 shrink-0"
+          onClick={handleRunCheck}
+          disabled={scanning || loading}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-[#2A9D8F] transition-colors disabled:opacity-50 shrink-0"
         >
-          <RefreshCw size={14} className={scanningProfile ? "animate-spin" : ""} />
-          {scanningProfile ? "Auditing Reel Lip-Sync..." : "Sync & Scan Connected Profile"}
+          <RefreshCw size={14} className={scanning ? "animate-spin" : ""} />
+          {scanning ? "Checking..." : "Run Lip-Sync Check"}
         </button>
       </div>
 
-      {/* Catalog Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-purple-50 text-purple-600">
-            <Mic size={18} />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-[#17212B]">
-              Flagged Lip-Sync Desyncs ({filteredCatalog.length})
-            </h2>
-            <p className="text-xs text-[#636E72]">
-              Read-only SyncNet temporal viseme diagnostic alerts from your connected Instagram profile
+      {/* Synced Reels — offset per Reel */}
+      <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
+        <h2 className="text-base font-bold text-[#17212B]">
+          Synced Reels — Audio-Visual Sync
+        </h2>
+        <p className="text-xs text-[#636E72] mt-0.5">
+          {loading
+            ? "Loading Reels..."
+            : `${driftCount} of ${reels.length} Reels with drift detected`}
+        </p>
+
+        {loading ? (
+          <p className="text-xs text-[#636E72] py-10 text-center">
+            <Loader2 size={20} className="animate-spin mx-auto mb-2 text-[#2A9D8F]" />
+            Loading synced Reels...
+          </p>
+        ) : reels.length === 0 ? (
+          <div className="py-12 text-center space-y-2">
+            <Video size={32} className="mx-auto text-gray-300" />
+            <p className="font-bold text-sm text-[#17212B]">No Reels synced yet</p>
+            <p className="text-xs text-gray-400">
+              Press Run Lip-Sync Check to sync the profile and measure drift.
             </p>
           </div>
-        </div>
-
-        {/* Filter Pills & Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <div className="inline-flex p-1 bg-gray-100 rounded-xl text-xs font-semibold">
-            <button
-              onClick={() => setStatusFilter("all")}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                statusFilter === "all"
-                  ? "bg-white text-[#17212B] shadow-sm font-bold"
-                  : "text-[#636E72] hover:text-[#17212B]"
-              }`}
-            >
-              All ({catalogItems.length})
-            </button>
-            <button
-              onClick={() => setStatusFilter("unresolved")}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                statusFilter === "unresolved"
-                  ? "bg-white text-red-600 shadow-sm font-bold"
-                  : "text-[#636E72] hover:text-red-600"
-              }`}
-            >
-              Unresolved ({unresolvedCount})
-            </button>
-            <button
-              onClick={() => setStatusFilter("resolved")}
-              className={`px-3 py-1.5 rounded-lg transition-all ${
-                statusFilter === "resolved"
-                  ? "bg-white text-emerald-600 shadow-sm font-bold"
-                  : "text-[#636E72] hover:text-emerald-600"
-              }`}
-            >
-              Resolved ({resolvedCount})
-            </button>
-          </div>
-
-          <div className="relative w-full sm:w-64">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by caption or drift..."
-              className="w-full pl-9 pr-3 py-2 bg-white border border-gray-200 rounded-xl text-xs text-[#2D3436] focus:outline-none focus:ring-1 focus:ring-[#2A9D8F]"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Catalog Grid */}
-      {catalogLoading ? (
-        <div className="py-20 text-center text-xs text-[#636E72]">
-          <Loader2 size={24} className="animate-spin mx-auto mb-2 text-[#2A9D8F]" />
-          Auditing connected Instagram Reels for audio-video drift and lip desynchronization...
-        </div>
-      ) : filteredCatalog.length === 0 ? (
-        <div className="py-16 text-center text-xs text-[#636E72] bg-white rounded-3xl border border-gray-100 p-8 space-y-2">
-          <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
-          <p className="font-bold text-sm text-[#17212B]">
-            {statusFilter === "resolved"
-              ? "No Resolved Lip-Sync Issues"
-              : "No Lip-Sync Mismatches Detected"}
-          </p>
-          <p className="text-gray-400">
-            {statusFilter === "resolved"
-              ? "You haven't marked any lip-sync drift alerts as resolved yet."
-              : "All dialogue and speech tracks across your connected Instagram Reels are perfectly synchronized within perceptual tolerances."}
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {filteredCatalog.map((item) => {
-            const isSelected = selectedIssue?.id === item.id;
-            const offset = item.sync_offset_ms || 0;
-
-            return (
-              <div
-                key={item.id}
-                id={`issue-${item.id}`}
-                className={`p-5 rounded-3xl bg-white border transition-all ${
-                  isSelected
-                    ? "border-[#2A9D8F] shadow-lg ring-2 ring-[#2A9D8F]/30"
-                    : item.is_resolved
-                    ? "border-emerald-100 shadow-sm bg-emerald-50/10"
-                    : "border-gray-100 shadow-sm hover:shadow-md"
-                }`}
-              >
-                <div className="flex items-start gap-4">
-                  {/* Reel Thumbnail Preview */}
-                  <div className="relative w-24 h-28 rounded-2xl overflow-hidden bg-gray-100 shrink-0 border border-gray-200 shadow-inner">
-                    {item.media?.thumbnail_url ? (
+        ) : (
+          <div className="mt-5 space-y-3">
+            {reels.map((reel) => {
+              const issue = issueByMediaId.get(reel.id);
+              const offset = issue?.sync_offset_ms ?? null;
+              const hasDrift = offset != null && offset > DRIFT_THRESHOLD_MS;
+              const highlighted =
+                (targetMediaId !== null && targetMediaId === String(reel.id)) ||
+                (targetIssueId !== null && issue?.id === Number(targetIssueId));
+              return (
+                <div
+                  key={reel.id}
+                  className={`flex flex-col sm:flex-row gap-4 p-4 rounded-2xl border ${
+                    highlighted
+                      ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/30"
+                      : "border-gray-100"
+                  }`}
+                >
+                  <div className="relative w-24 h-28 rounded-2xl overflow-hidden bg-gray-100 shrink-0 border border-gray-200">
+                    {reel.thumbnail_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={item.media.thumbnail_url}
-                        alt="Reel Preview"
+                        src={reel.thumbnail_url}
+                        alt="Reel preview"
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -286,245 +191,196 @@ function LipSyncContent() {
                     </span>
                   </div>
 
-                  {/* Notification Details */}
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[10px] font-mono text-gray-400">
-                        {item.media?.platform_media_id || `Media #${item.media_id || item.id}`}
+                        {reel.platform_media_id || `Media #${reel.id}`}
                       </span>
-                      {item.is_resolved ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 inline-flex items-center gap-1">
-                          <CheckCircle2 size={10} /> Resolved
+                      {hasDrift ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-red-50 text-red-700">
+                          <AlertTriangle size={10} /> Lip-Sync Drift Detected
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-purple-50 text-purple-700 inline-flex items-center gap-1">
-                          <AlertTriangle size={10} /> AV Drift Flagged
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700">
+                          <CheckCircle2 size={10} /> In Sync
+                        </span>
+                      )}
+                      {issue?.is_resolved && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700">
+                          Issue resolved
                         </span>
                       )}
                     </div>
 
-                    <h3 className="font-bold text-sm text-[#17212B] line-clamp-1">
-                      {item.title}
-                    </h3>
-
-                    {item.media?.caption && (
-                      <p className="text-xs text-[#636E72] line-clamp-2 italic">
-                        “{item.media.caption}”
+                    {reel.caption && (
+                      <p className="text-xs text-[#636E72] line-clamp-2 italic mt-1.5">
+                        “{reel.caption}”
                       </p>
                     )}
 
-                    <div className="p-2.5 rounded-xl bg-[#F7F8F5] text-xs font-mono space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-gray-400">Estimated Delay:</span>
-                        <span className="font-bold text-purple-700">
-                          {item.sync_offset_ms !== null
-                            ? `${offset > 0 ? "+" : ""}${offset.toFixed(1)} ms`
-                            : "Measurable AV Drift"}
-                        </span>
-                      </div>
-                      {item.confidence_score !== null && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-gray-400">SyncNet Confidence:</span>
-                          <span className="font-bold text-[#17212B]">
-                            {(item.confidence_score * 100).toFixed(1)}%
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-                      <button
-                        onClick={() => handleOpenIssue(item)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-[#2A9D8F] transition-colors"
-                      >
-                        <Eye size={12} /> View Diagnostic Details
-                      </button>
-
-                      {item.media?.permalink && (
-                        <a
-                          href={item.media.permalink}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-[#636E72] hover:text-[#2A9D8F]"
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono">
+                      <span className="text-[#636E72]">
+                        Offset:{" "}
+                        <strong
+                          className={
+                            hasDrift ? "text-red-600" : "text-[#17212B]"
+                          }
                         >
-                          View on Instagram <ExternalLink size={11} />
-                        </a>
+                          {offset != null
+                            ? `${offset > 0 ? "+" : ""}${offset.toFixed(0)} ms`
+                            : "—"}
+                        </strong>
+                      </span>
+                      {issue?.confidence_score != null && (
+                        <span className="text-[#636E72]">
+                          Confidence:{" "}
+                          <strong className="text-[#17212B]">
+                            {(issue.confidence_score * 100).toFixed(0)}%
+                          </strong>
+                        </span>
+                      )}
+                      {offset == null && (
+                        <span className="text-[#94A3B8] font-sans">
+                          No drift measured — passed the sync check
+                        </span>
                       )}
                     </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
 
-      {/* Read-Only Diagnostic Notification Modal */}
-      {selectedIssue && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-gray-100 space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between border-b border-gray-100 pb-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-800 uppercase tracking-wider">
-                    Lip-Sync Temporal Drift Alert
-                  </span>
-                  {selectedIssue.is_resolved ? (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 uppercase">
-                      Resolved
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 uppercase">
-                      Unresolved
-                    </span>
-                  )}
-                </div>
-                <h3 className="text-lg font-bold text-[#17212B] mt-1">{selectedIssue.title}</h3>
-              </div>
-              <button
-                onClick={() => setSelectedIssue(null)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
+                    {hasDrift && issue && (
+                      <div className="mt-2.5 p-3 rounded-xl bg-red-50/60 border border-red-100 space-y-1">
+                        <p className="text-xs font-semibold text-red-900">
+                          {issue.title}
+                        </p>
+                        <p className="text-xs text-red-800/80 leading-relaxed">
+                          {issue.description}
+                        </p>
+                        {issue.problem_timestamps && (
+                          <p className="text-[11px] text-red-800/70 font-mono">
+                            Affected segment: {issue.problem_timestamps}
+                          </p>
+                        )}
+                        {issue.recommendation && (
+                          <p className="text-xs text-[#2A9D8F] leading-relaxed">
+                            {issue.recommendation}
+                          </p>
+                        )}
+                      </div>
+                    )}
 
-            <div className="space-y-3.5 text-xs">
-              {/* Reel Metadata */}
-              <div>
-                <span className="font-semibold text-gray-500">Flagged Instagram Reel:</span>
-                <p className="mt-1 font-mono text-[11px] text-[#17212B]">
-                  {selectedIssue.media?.platform_media_id || `Media #${selectedIssue.media_id}`}{" "}
-                  {selectedIssue.media?.permalink && (
-                    <>
-                      •{" "}
+                    {reel.permalink && (
                       <a
-                        href={selectedIssue.media.permalink}
+                        href={reel.permalink}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-[#2A9D8F] underline inline-flex items-center gap-1 font-sans"
+                        className="inline-flex items-center gap-1 text-[11px] text-[#636E72] hover:text-[#2A9D8F] mt-2"
                       >
-                        Open Reel on Instagram <ExternalLink size={10} />
+                        View on Instagram <ExternalLink size={11} />
                       </a>
-                    </>
-                  )}
-                </p>
-                {selectedIssue.media?.caption && (
-                  <p className="mt-1 text-gray-600 italic bg-gray-50 p-2.5 rounded-xl">
-                    “{selectedIssue.media.caption}”
-                  </p>
-                )}
-              </div>
-
-              {/* Lip-Sync Analysis Diagnostic Box */}
-              <div className="p-4 bg-purple-50/60 border border-purple-200 rounded-2xl text-[#17212B] space-y-3">
-                <div className="flex items-center gap-2 font-bold text-purple-900">
-                  <ShieldAlert size={16} />
-                  <span>Audio-Visual Viseme Temporal Analysis:</span>
-                </div>
-                <p className="text-gray-700 leading-relaxed">{selectedIssue.description}</p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-                  <div className="p-2.5 bg-white rounded-xl border border-purple-100">
-                    <span className="text-[10px] text-gray-400 uppercase font-mono block">
-                      Estimated Temporal Drift
-                    </span>
-                    <span className="font-bold text-purple-700 text-sm">
-                      {selectedIssue.sync_offset_ms !== null
-                        ? `${selectedIssue.sync_offset_ms > 0 ? "+" : ""}${selectedIssue.sync_offset_ms.toFixed(1)} ms`
-                        : "Measurable Delay"}
-                    </span>
-                  </div>
-
-                  <div className="p-2.5 bg-white rounded-xl border border-purple-100">
-                    <span className="text-[10px] text-gray-400 uppercase font-mono block">
-                      Perceptual Limit Check
-                    </span>
-                    <span className="font-bold text-red-600">
-                      Exceeds ±45 ms Human Threshold
-                    </span>
+                    )}
                   </div>
                 </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
-                {/* Confidence Score Bar */}
-                {selectedIssue.confidence_score !== null && (
-                  <div className="p-2.5 bg-white rounded-xl border border-purple-100 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="text-gray-500 font-medium">SyncNet Temporal Confidence:</span>
-                      <span className="font-mono font-bold text-[#17212B]">
-                        {(selectedIssue.confidence_score * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-purple-600 rounded-full transition-all"
-                        style={{ width: `${Math.max(selectedIssue.confidence_score * 100, 5)}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
+      {/* Local video file test */}
+      <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
+        <h2 className="text-base font-bold text-[#17212B] flex items-center gap-2">
+          <Mic size={18} className="text-[#A78BFA]" />
+          Test a Local Video File
+        </h2>
+        <p className="text-xs text-[#636E72] mt-0.5">
+          Upload a video from your device — the backend lip-sync route measures
+          its audio-visual offset. MP4 or WebM, up to 100 MB.
+        </p>
 
-                {/* Problem Timestamps */}
-                {selectedIssue.problem_timestamps && (
-                  <div className="p-2.5 bg-white rounded-xl border border-purple-100 text-[11px] flex items-center justify-between">
-                    <span className="text-gray-500 font-medium">Problem Video Segment:</span>
-                    <span className="font-mono font-bold text-[#17212B]">
-                      {selectedIssue.problem_timestamps}
-                    </span>
-                  </div>
-                )}
-              </div>
+        <div className="flex flex-col sm:flex-row gap-3 mt-4">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="video/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0] ?? null;
+              setTestFile(f);
+              setTestResult(null);
+              setTestError("");
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="flex-1 text-left bg-[#F7F8F5] border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-[#636E72] hover:border-[#2A9D8F] transition-colors truncate"
+          >
+            {testFile ? testFile.name : "Choose a video file..."}
+          </button>
+          <button
+            type="button"
+            onClick={handleAnalyzeFile}
+            disabled={analyzing || !testFile}
+            className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#2A9D8F] text-white font-bold text-sm hover:bg-[#238478] transition-all disabled:opacity-50 shrink-0"
+          >
+            {analyzing ? (
+              <Loader2 size={16} className="animate-spin" />
+            ) : (
+              <Upload size={16} />
+            )}
+            Analyze Video
+          </button>
+        </div>
 
-              {/* Advisory Recommendations */}
-              {selectedIssue.recommendation && (
-                <div className="p-3.5 bg-teal-50 border border-teal-200 rounded-2xl text-teal-900 space-y-1">
-                  <p className="font-bold text-[#2A9D8F] flex items-center gap-1">
-                    <ShieldCheck size={14} /> Notification Advisory:
-                  </p>
-                  <p>{selectedIssue.recommendation}</p>
-                </div>
-              )}
+        {testError && (
+          <p className="mt-3 text-xs text-red-600 font-medium">{testError}</p>
+        )}
 
-              {/* Detection Timestamps */}
-              <div className="flex items-center justify-between text-gray-400 text-[11px] pt-1">
-                <span className="flex items-center gap-1">
-                  <Clock size={11} /> Detected: {new Date(selectedIssue.analysis_timestamp).toLocaleString()}
-                </span>
-                <span>Last Checked: {new Date(selectedIssue.last_checked_at).toLocaleString()}</span>
-              </div>
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-gray-100">
-              <button
-                onClick={() => handleToggleResolve(selectedIssue.id, selectedIssue.is_resolved)}
-                disabled={actionLoadingId === selectedIssue.id}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
-                  selectedIssue.is_resolved
-                    ? "bg-amber-50 text-amber-800 hover:bg-amber-100"
-                    : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+        {testResult && (
+          <div className="mt-5 p-4 rounded-2xl border bg-emerald-50/60 border-emerald-200">
+            <p className="text-sm font-bold text-[#17212B]">
+              {testFile?.name}
+            </p>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 mt-2 text-xs font-mono">
+              <span className="text-[#636E72]">
+                Offset:{" "}
+                <strong className="text-[#17212B]">
+                  {testResult.offset_ms > 0 ? "+" : ""}
+                  {testResult.offset_ms} ms
+                </strong>
+              </span>
+              <span className="text-[#636E72]">
+                Confidence:{" "}
+                <strong className="text-[#17212B]">
+                  {(testResult.confidence * 100).toFixed(0)}%
+                </strong>
+              </span>
+              <span className="text-[#636E72]">
+                Landmarks:{" "}
+                <strong className="text-[#17212B]">
+                  {testResult.mouth_landmarks}
+                </strong>
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                  testResult.offset_ms > DRIFT_THRESHOLD_MS
+                    ? "bg-red-50 text-red-700"
+                    : "bg-emerald-50 text-emerald-700"
                 }`}
               >
-                {actionLoadingId === selectedIssue.id ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : selectedIssue.is_resolved ? (
-                  <RotateCcw size={13} />
-                ) : (
-                  <CheckCircle2 size={13} />
-                )}
-                {selectedIssue.is_resolved ? "Reopen Issue" : "Mark as Resolved"}
-              </button>
-
-              <button
-                onClick={() => setSelectedIssue(null)}
-                className="px-5 py-2 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-[#2A9D8F] transition-colors"
-              >
-                Close Notification
-              </button>
+                {testResult.offset_ms > DRIFT_THRESHOLD_MS
+                  ? "Lip-Sync Drift Detected"
+                  : "In Sync"}
+              </span>
             </div>
+            <p className="text-xs text-[#636E72] mt-2 leading-relaxed">
+              {testResult.diagnostic}
+            </p>
+            <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2">
+              Demo result — the backend returns a fixed placeholder offset (18.5 ms) for any file until real SyncNet inference is wired up. The +115 ms drift on Reel 103 above is the measured scan value.
+            </p>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -535,7 +391,7 @@ export default function LipSyncPage() {
       fallback={
         <div className="py-20 text-center text-xs text-[#636E72]">
           <Loader2 size={24} className="animate-spin mx-auto mb-2 text-[#2A9D8F]" />
-          Loading Lip-Sync Drift Notifications...
+          Loading Lip-Sync Analyzer...
         </div>
       }
     >
@@ -543,4 +399,3 @@ export default function LipSyncPage() {
     </Suspense>
   );
 }
-

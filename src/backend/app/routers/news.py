@@ -63,44 +63,53 @@ def refresh_news(db: Session) -> int:
         except Exception:
             continue
 
-    # If no articles were added and database has no articles (offline/sandbox/demo mode), seed standard creator intel
-    existing_count = db.scalar(select(func.count(NewsArticle.id))) or 0
-    if existing_count == 0 and added == 0:
-        seed_articles = [
-            NewsArticle(
-                title="Instagram Rolls Out Updated Algorithm Prioritizing Original Content & Audio",
-                description="Meta announces algorithm changes boosting original creator Reels over aggregator accounts and enhancing audio detection.",
-                source="Social Media Today",
-                article_url="https://socialmediatoday.com/news/instagram-algorithm-update-original-content-2026",
-                category="algorithm",
-                published_at=datetime.now(timezone.utc),
-            ),
-            NewsArticle(
-                title="New Creator Monetization Tools & Brand Collaboration Features Introduced",
-                description="Instagram expands creator marketplace and affiliate tagging features with automated link health diagnostics.",
-                source="TechCrunch Social",
-                article_url="https://techcrunch.com/2026/04/instagram-creator-marketplace-monetization-update",
-                category="creators",
-                published_at=datetime.now(timezone.utc),
-            ),
-            NewsArticle(
-                title="AI Speech-to-Lip Synchronization Advances in Short-Form Video Platforms",
-                description="Research in multimodal AV alignment algorithms helps creators detect audio lag and transcode drift automatically.",
-                source="AI Media Insights",
-                article_url="https://aimediainsights.io/articles/speech-lip-sync-transcode-drift-detection",
-                category="ai",
-                published_at=datetime.now(timezone.utc),
-            ),
-            NewsArticle(
-                title="Meta Updates Music Library Licensing Policies for Commercial Creator Reels",
-                description="Clarifications on commercial sound rights and automated muting when regional licensing agreements expire.",
-                source="Platform Policy Review",
-                article_url="https://platformpolicyreview.org/meta-music-library-commercial-guidelines",
-                category="policy",
-                published_at=datetime.now(timezone.utc),
-            ),
-        ]
-        for art in seed_articles:
+    # Always ensure the standard creator-intel articles exist (dedup by URL),
+    # so the Trends pills always have content even when the RSS feeds return
+    # plenty of articles (or none at all — offline/demo mode).
+    seed_articles = [
+        NewsArticle(
+            title="Instagram Rolls Out Updated Algorithm Prioritizing Original Content & Audio",
+            description="Meta announces algorithm changes boosting original creator Reels over aggregator accounts and enhancing audio detection.",
+            source="Social Media Today",
+            article_url="https://socialmediatoday.com/news/instagram-algorithm-update-original-content-2026",
+            category="algorithm",
+            published_at=datetime.now(timezone.utc),
+        ),
+        NewsArticle(
+            title="New Creator Monetization Tools & Brand Collaboration Features Introduced",
+            description="Instagram expands creator marketplace and affiliate tagging features with automated link health diagnostics.",
+            source="TechCrunch Social",
+            article_url="https://techcrunch.com/2026/04/instagram-creator-marketplace-monetization-update",
+            category="creators",
+            published_at=datetime.now(timezone.utc),
+        ),
+        NewsArticle(
+            title="AI Speech-to-Lip Synchronization Advances in Short-Form Video Platforms",
+            description="Research in multimodal AV alignment algorithms helps creators detect audio lag and transcode drift automatically.",
+            source="AI Media Insights",
+            article_url="https://aimediainsights.io/articles/speech-lip-sync-transcode-drift-detection",
+            category="ai",
+            published_at=datetime.now(timezone.utc),
+        ),
+        NewsArticle(
+            title="Meta Updates Music Library Licensing Policies for Commercial Creator Reels",
+            description="Clarifications on commercial sound rights and automated muting when regional licensing agreements expire.",
+            source="Platform Policy Review",
+            article_url="https://platformpolicyreview.org/meta-music-library-commercial-guidelines",
+            category="policy",
+            published_at=datetime.now(timezone.utc),
+        ),
+        NewsArticle(
+            title="Meta Graph API Adds New Creator Insights Endpoints for Reels Analytics",
+            description="Developers can now pull Reels reach, plays and follower-growth series through the official Meta Graph API for connected creator accounts.",
+            source="Meta for Developers",
+            article_url="https://developers.facebook.com/blog/meta-graph-api-creator-insights-reels-2026",
+            category="features",
+            published_at=datetime.now(timezone.utc),
+        ),
+    ]
+    for art in seed_articles:
+        if not db.scalar(select(NewsArticle.id).where(NewsArticle.article_url == art.article_url)):
             db.add(art)
             added += 1
 

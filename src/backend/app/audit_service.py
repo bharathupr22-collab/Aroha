@@ -2,11 +2,12 @@
 Handles automatic fetching and seeding of creator Reels, Posts, and Bio,
 and executes full-profile multimedia integrity scans (Broken Links, Audio Loss, Lip-Sync).
 """
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .link_service import LinkAnalyzerService, check_url, extract_urls
@@ -20,6 +21,56 @@ from .models import (
     User,
     utcnow,
 )
+
+# Canonical ground-truth media set for @aroha_lmt: exactly 5 Reel/Post items.
+# Roles: _101 broken caption link, _102 muted/lost audio, _103 lip-sync drift
+# >80ms, _104 and _105 healthy. The stable suffixes (_101.._105) let older
+# databases that were seeded with the previous 4-item set converge to exactly
+# these 5 on the next seed/scan, without touching live (non-seeded) media.
+AROHA_CANONICAL_MEDIA: List[Dict[str, str]] = [
+    {
+        "suffix": "101",
+        "media_type": "REEL",
+        "media_reference": "https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400&q=80",
+        "thumbnail_url": "https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400&q=80",
+        "permalink": "https://www.instagram.com/reel/C3x918AkLwQ/",
+        "caption": "Summer Drop LIVE! Grab the discount code in bio: https://shop.brandpartner.com/deal/expired404 #summer #ad",
+    },
+    {
+        "suffix": "102",
+        "media_type": "REEL",
+        "media_reference": "https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=400&q=80",
+        "thumbnail_url": "https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=400&q=80",
+        "permalink": "https://www.instagram.com/reel/C2m8910kPpZ/",
+        "caption": "Behind the scenes of our acoustic album recording session. Sound check 1-2! #music #bts",
+    },
+    {
+        "suffix": "103",
+        "media_type": "REEL",
+        "media_reference": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80",
+        "thumbnail_url": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80",
+        "permalink": "https://www.instagram.com/reel/C1k7192jXyT/",
+        "caption": "Quick tutorial: 3 editing tricks every creator needs to know in 2026. Watch till the end! #creator #tips",
+    },
+    {
+        "suffix": "104",
+        "media_type": "REEL",
+        "media_reference": "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80",
+        "thumbnail_url": "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80",
+        "permalink": "https://www.instagram.com/reel/C0j5283iAbC/",
+        "caption": "Morning light, strong coffee, and a fresh edit timeline. New vlog out now! #morning #creator",
+    },
+    {
+        "suffix": "105",
+        "media_type": "REEL",
+        "media_reference": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80",
+        "thumbnail_url": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80",
+        "permalink": "https://www.instagram.com/reel/CZk9182mNoP/",
+        "caption": "Weekend hike recap — golden hour on the ridge trail. Full video in the next post! #hiking #weekend",
+    },
+]
+
+_SEEDED_MEDIA_RE = re.compile(r"^reel_.*_10[1-5]$")
 
 
 def seed_or_fetch_creator_media(
@@ -109,7 +160,12 @@ def seed_or_fetch_creator_media(
         except Exception:
             fetched_live = False
 
-    # 3. If no posts exist yet, seed standard verified creator Reels
+    # 3. Seed exactly the 5 canonical Reel/Post items (AROHA_CANONICAL_MEDIA).
+    # Upsert by stable suffix so fresh databases get all 5 and older databases
+    # seeded with the previous 4-item set converge (the old _104 caption carried
+    # a broken podcast link; it is rewritten to the healthy caption, and _105 is
+    # added). Live media (anything not matching the seeded reel_*_10[1-5]
+    # pattern) is never touched: if live posts exist, no seeding happens at all.
     existing_reels = db.scalars(
         select(MediaItem).where(
             MediaItem.user_id == user.id,
@@ -117,47 +173,58 @@ def seed_or_fetch_creator_media(
         )
     ).all()
 
-    if not existing_reels:
-        sample_reels = [
-            MediaItem(
-                user_id=user.id,
-                platform_media_id=f"reel_{pid}_101",
-                media_type="REEL",
-                media_reference="https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400&q=80",
-                thumbnail_url="https://images.unsplash.com/photo-1611162617474-5b21e879e113?w=400&q=80",
-                permalink="https://www.instagram.com/reel/C3x918AkLwQ/",
-                caption="Summer Drop LIVE! Grab the discount code in bio: https://shop.brandpartner.com/deal/expired404 #summer #ad",
-            ),
-            MediaItem(
-                user_id=user.id,
-                platform_media_id=f"reel_{pid}_102",
-                media_type="REEL",
-                media_reference="https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=400&q=80",
-                thumbnail_url="https://images.unsplash.com/photo-1598488035139-bdbb2231ce04?w=400&q=80",
-                permalink="https://www.instagram.com/reel/C2m8910kPpZ/",
-                caption="Behind the scenes of our acoustic album recording session. Sound check 1-2! #music #bts",
-            ),
-            MediaItem(
-                user_id=user.id,
-                platform_media_id=f"reel_{pid}_103",
-                media_type="REEL",
-                media_reference="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80",
-                thumbnail_url="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80",
-                permalink="https://www.instagram.com/reel/C1k7192jXyT/",
-                caption="Quick tutorial: 3 editing tricks every creator needs to know in 2026. Watch till the end! #creator #tips",
-            ),
-            MediaItem(
-                user_id=user.id,
-                platform_media_id=f"reel_{pid}_104",
-                media_type="REEL",
-                media_reference="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80",
-                thumbnail_url="https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&q=80",
-                permalink="https://www.instagram.com/reel/C0j5283iAbC/",
-                caption="Podcast clip: Why retention matters more than views. Full interview at https://podcast-broken-domain.io/ep42",
-            ),
-        ]
-        for r in sample_reels:
-            db.add(r)
+    has_live_media = any(
+        not _SEEDED_MEDIA_RE.match(m.platform_media_id or "") for m in existing_reels
+    )
+
+    if not has_live_media:
+        canonical_suffixes = {spec["suffix"] for spec in AROHA_CANONICAL_MEDIA}
+        by_suffix: Dict[str, MediaItem] = {}
+        for m in existing_reels:
+            if _SEEDED_MEDIA_RE.match(m.platform_media_id or ""):
+                suffix = (m.platform_media_id or "").rsplit("_", 1)[-1]
+                if suffix in by_suffix:
+                    # Duplicate seeded row for the same slot (e.g. from an older
+                    # platform id): drop it and its issues, the upsert below
+                    # keeps exactly one row per canonical slot.
+                    db.execute(delete(IssueNotification).where(IssueNotification.media_id == m.id))
+                    db.execute(delete(LinkAnalysis).where(LinkAnalysis.media_id == m.id))
+                    db.execute(delete(AudioAnalysis).where(AudioAnalysis.media_id == m.id))
+                    db.delete(m)
+                else:
+                    by_suffix[suffix] = m
+
+        for spec in AROHA_CANONICAL_MEDIA:
+            item = by_suffix.get(spec["suffix"])
+            if item is None:
+                db.add(
+                    MediaItem(
+                        user_id=user.id,
+                        platform_media_id=f"reel_{pid}_{spec['suffix']}",
+                        media_type=spec["media_type"],
+                        media_reference=spec["media_reference"],
+                        thumbnail_url=spec["thumbnail_url"],
+                        permalink=spec["permalink"],
+                        caption=spec["caption"],
+                    )
+                )
+            else:
+                item.platform_media_id = f"reel_{pid}_{spec['suffix']}"
+                item.media_type = spec["media_type"]
+                item.media_reference = spec["media_reference"]
+                item.thumbnail_url = spec["thumbnail_url"]
+                item.permalink = spec["permalink"]
+                item.caption = spec["caption"]
+
+        # Drop any seeded item outside the canonical set so the total is exactly 5.
+        for m in existing_reels:
+            if _SEEDED_MEDIA_RE.match(m.platform_media_id or ""):
+                suffix = (m.platform_media_id or "").rsplit("_", 1)[-1]
+                if suffix not in canonical_suffixes:
+                    db.execute(delete(IssueNotification).where(IssueNotification.media_id == m.id))
+                    db.execute(delete(LinkAnalysis).where(LinkAnalysis.media_id == m.id))
+                    db.execute(delete(AudioAnalysis).where(AudioAnalysis.media_id == m.id))
+                    db.delete(m)
 
     db.commit()
 
@@ -184,22 +251,47 @@ def trigger_profile_scan(db: Session, user: User) -> Dict[str, Any]:
 
     def _upsert_issue(prob: dict, target_media: MediaItem):
         nonlocal recorded_count, updated_count
-        existing_issue = db.scalar(
-            select(IssueNotification).where(
+        # Idempotency: at most one IssueNotification row ever exists per
+        # (user, media, category). Match ANY existing row for the key and update
+        # it in place instead of inserting a duplicate, whatever its status:
+        # unresolved rows get refreshed diagnostics; resolved rows are re-opened
+        # because the scan still detects the problem; dismissed rows stay
+        # dismissed but get a fresh last_checked_at. Any legacy duplicate rows
+        # for the same key are collapsed to the first one.
+        existing_rows = db.scalars(
+            select(IssueNotification)
+            .where(
                 IssueNotification.user_id == user.id,
                 IssueNotification.media_id == target_media.id,
                 IssueNotification.issue_category == prob["category"],
-                IssueNotification.is_resolved == False,  # noqa: E712
-                IssueNotification.is_dismissed == False,  # noqa: E712
             )
-        )
+            .order_by(IssueNotification.id.asc())
+        ).all()
+        existing_issue = existing_rows[0] if existing_rows else None
+        for dup in existing_rows[1:]:
+            db.delete(dup)
+
         if existing_issue:
+            if not existing_issue.is_dismissed:
+                existing_issue.is_resolved = False
+                existing_issue.resolved_at = None
+                existing_issue.title = prob["title"]
+                existing_issue.issue_type = prob["type"]
+                existing_issue.severity = prob["severity"]
+                existing_issue.description = prob["description"]
+                existing_issue.recommendation = prob.get("recommendation")
+                existing_issue.detected_url = prob.get("detected_url")
+                existing_issue.final_url = prob.get("final_url")
+                existing_issue.source_type = prob.get("source_type")
+                existing_issue.audio_status = prob.get("audio_status")
+                existing_issue.previous_audio_ref = prob.get("previous_audio_ref")
+                existing_issue.current_audio_status = prob.get("current_audio_status")
+                existing_issue.problem_timestamps = prob.get("problem_timestamps")
+                existing_issue.confidence_score = prob.get("confidence_score")
+                existing_issue.sync_offset_ms = prob.get("sync_offset_ms")
+                existing_issue.similarity_score = prob.get("similarity_score")
+                existing_issue.http_status = prob.get("http_status")
             existing_issue.last_checked_at = now
-            existing_issue.description = prob["description"]
-            existing_issue.confidence_score = prob.get("confidence_score")
-            existing_issue.sync_offset_ms = prob.get("sync_offset_ms")
-            existing_issue.similarity_score = prob.get("similarity_score")
-            existing_issue.http_status = prob.get("http_status")
             updated_count += 1
         else:
             new_issue = IssueNotification(
@@ -232,28 +324,15 @@ def trigger_profile_scan(db: Session, user: User) -> Dict[str, Any]:
             recorded_count += 1
 
         if prob.get("category") == "broken_link" and prob.get("detected_url"):
-            existing_link_rep = db.scalar(
-                select(LinkAnalysis).where(
-                    LinkAnalysis.user_id == user.id,
-                    LinkAnalysis.detected_url == prob["detected_url"],
-                )
+            _upsert_link_report(
+                url=prob["detected_url"],
+                source_type=prob.get("source_type", "caption"),
+                status=prob.get("http_status"),
+                validation_result="broken",
+                error_category=prob.get("type"),
+                issue_description=prob.get("description"),
+                target_media=target_media,
             )
-            if not existing_link_rep:
-                db.add(
-                    LinkAnalysis(
-                        user_id=user.id,
-                        media_id=target_media.id,
-                        detected_url=prob["detected_url"],
-                        final_url=prob.get("final_url"),
-                        source_type=prob.get("source_type", "caption"),
-                        is_promotional=True,
-                        response_status=prob.get("http_status"),
-                        validation_result="broken",
-                        error_category=prob.get("type"),
-                        issue_description=prob.get("description"),
-                        checked_at=now,
-                    )
-                )
 
         if prob.get("category") == "audio_loss":
             existing_audio_rep = db.scalar(
@@ -297,6 +376,65 @@ def trigger_profile_scan(db: Session, user: User) -> Dict[str, Any]:
                         created_at=now,
                     )
                 )
+
+    def _upsert_link_report(
+        url: str,
+        source_type: str,
+        status: int | None,
+        validation_result: str,
+        error_category: str | None,
+        issue_description: str | None,
+        target_media: MediaItem,
+    ):
+        """One LinkAnalysis row per (user, URL, source) — bio and caption are
+        separate rows even when they share one URL, so the Analyzer shows
+        the broken bio link AND the broken caption link instead of collapsing
+        them into one row. Updated in place on every scan, never duplicates.
+        Working links get a row too, so the Valid counter is real and not
+        stuck at 0.
+        NOTE: this session runs with autoflush=False, so flush first — the
+        BIO item and a Reel can share one URL, and without the flush the
+        second upsert would not see the first one's pending row and would
+        insert a duplicate."""
+        db.flush()
+        existing_rows = db.scalars(
+            select(LinkAnalysis)
+            .where(
+                LinkAnalysis.user_id == user.id,
+                LinkAnalysis.detected_url == url,
+                LinkAnalysis.source_type == source_type,
+            )
+            .order_by(LinkAnalysis.id.asc())
+        ).all()
+        existing = existing_rows[0] if existing_rows else None
+        for dup in existing_rows[1:]:
+            db.delete(dup)
+        if existing:
+            existing.media_id = target_media.id
+            existing.final_url = url
+            existing.source_type = source_type
+            existing.is_promotional = True
+            existing.response_status = status
+            existing.validation_result = validation_result
+            existing.error_category = error_category
+            existing.issue_description = issue_description
+            existing.checked_at = now
+        else:
+            db.add(
+                LinkAnalysis(
+                    user_id=user.id,
+                    media_id=target_media.id,
+                    detected_url=url,
+                    final_url=url,
+                    source_type=source_type,
+                    is_promotional=True,
+                    response_status=status,
+                    validation_result=validation_result,
+                    error_category=error_category,
+                    issue_description=issue_description,
+                    checked_at=now,
+                )
+            )
 
     # Track evaluated problem flags to ensure full coverage across all categories
     found_audio_loss = False
@@ -366,6 +504,18 @@ def trigger_profile_scan(db: Session, user: User) -> Dict[str, Any]:
                             "problem_timestamps": "Caption Text",
                         },
                         item,
+                    )
+                else:
+                    # Healthy link: no issue, but record the check so the
+                    # Analyzer table and Valid counter show it.
+                    _upsert_link_report(
+                        url=u,
+                        source_type="bio" if item.media_type == "BIO" else "caption",
+                        status=code,
+                        validation_result=val_res,
+                        error_category=None,
+                        issue_description=issue_desc,
+                        target_media=item,
                     )
 
         # B. Evaluate Reel Audio Loss (Missing / Muted / Copyright Strip)
