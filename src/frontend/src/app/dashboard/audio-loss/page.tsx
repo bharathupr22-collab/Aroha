@@ -1,47 +1,65 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  instagram,
+  youtube,
   notifications,
+  audio,
+  type YouTubeVideo,
+  type YouTubeAccount,
   type IssueNotification,
-  type MediaItem,
+  type AudioAnalyzeResult,
 } from "@/services/api";
 import {
   Volume2,
   VolumeX,
   CheckCircle2,
+  AlertTriangle,
   Loader2,
   RefreshCw,
   ExternalLink,
+  Upload,
+  Radio,
+  FileAudio,
 } from "lucide-react";
+import { YouTubeIcon } from "@/components/icons/YouTubeIcon";
 
 function AudioLossContent() {
   const searchParams = useSearchParams();
   const targetMediaId = searchParams.get("media_id");
   const targetIssueId = searchParams.get("issue_id");
 
-  const [reels, setReels] = useState<MediaItem[]>([]);
+  const [account, setAccount] = useState<YouTubeAccount | null>(null);
+  const [videos, setVideos] = useState<YouTubeVideo[]>([]);
   const [audioIssues, setAudioIssues] = useState<IssueNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
+  const [auditingId, setAuditingId] = useState<string | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
+  // Local audio file testing state
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadResult, setUploadResult] = useState<AudioAnalyzeResult | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const isVideoSilent = (v: YouTubeVideo) =>
+    v.has_audio === false || /missing|loss|silent/i.test(v.audio_status || "");
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const [mRes, cat] = await Promise.all([
-        instagram.getMedia(),
-        notifications.getCatalog("audio_loss"),
+      const [acc, vids, cat] = await Promise.all([
+        youtube.getAccount().catch(() => null),
+        youtube.getVideos().catch(() => []),
+        notifications.getCatalog("audio_loss").catch(() => []),
       ]);
-      setReels(
-        ((mRes.data || []) as MediaItem[]).filter(
-          (m) => m.media_type !== "BIO"
-        )
-      );
+
+      setAccount(acc);
+      setVideos(vids || []);
       setAudioIssues(cat || []);
-    } catch {
-      // ignore
     } finally {
       setLoading(false);
     }
@@ -53,9 +71,13 @@ function AudioLossContent() {
 
   const handleRescan = async () => {
     setScanning(true);
+    setAuditError(null);
     try {
-      await instagram.sync();
+      await youtube.sync();
       await loadData();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("aroha:notifications-updated"));
+      }
     } catch {
       // ignore
     } finally {
@@ -63,26 +85,48 @@ function AudioLossContent() {
     }
   };
 
-  // A reel is silent if it has an audio-loss issue (any status — marking it
-  // resolved does not restore the audio).
-  const silentMediaIds = new Set(
-    audioIssues.map((i) => i.media_id).filter((id): id is number => id !== null)
-  );
-  const issueByMediaId = new Map<number, IssueNotification>();
-  for (const issue of audioIssues) {
-    if (issue.media_id !== null && !issueByMediaId.has(issue.media_id)) {
-      issueByMediaId.set(issue.media_id, issue);
+  const handleDeepAudit = async (videoId: string) => {
+    setAuditingId(videoId);
+    setAuditError(null);
+    try {
+      await youtube.deepAudit(videoId);
+      await loadData();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("aroha:notifications-updated"));
+      }
+    } catch (err: any) {
+      setAuditError(err?.message || `Failed to run deep audio audit for ${videoId}.`);
+    } finally {
+      setAuditingId(null);
     }
-  }
+  };
 
-  const totalReels = reels.length;
-  const silentCount = reels.filter((r) => silentMediaIds.has(r.id)).length;
-  const intactCount = totalReels - silentCount;
+  const handleAnalyzeUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedFile) return;
+
+    setUploading(true);
+    setUploadError(null);
+    setUploadResult(null);
+
+    try {
+      const res = await audio.analyze(selectedFile);
+      setUploadResult(res);
+    } catch (err: any) {
+      setUploadError(err.message || "Failed to analyze audio file. WAV or MP4 audio recommended.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const totalVideos = videos.length;
+  const silentCount = videos.filter(isVideoSilent).length;
+  const intactCount = totalVideos - silentCount;
 
   const counters = [
-    { label: "Total Reels Scanned", value: totalReels, icon: Volume2, iconColor: "text-[#2A9D8F]" },
-    { label: "Audio Intact", value: intactCount, icon: CheckCircle2, iconColor: "text-emerald-600" },
-    { label: "Silent / Muted Reels", value: silentCount, icon: VolumeX, iconColor: "text-red-600" },
+    { label: "Total Videos Audited", value: totalVideos, icon: Volume2, iconColor: "text-red-600" },
+    { label: "Audio Stream Intact", value: intactCount, icon: CheckCircle2, iconColor: "text-emerald-600" },
+    { label: "Silent / Muted Streams", value: silentCount, icon: VolumeX, iconColor: "text-rose-600" },
   ];
 
   return (
@@ -90,21 +134,28 @@ function AudioLossContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
-            Audio Loss Detector
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
+              Audio Loss Detector
+            </h1>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+              Format Codec Inspection
+            </span>
+          </div>
           <p className="text-xs text-[#636E72] mt-1">
-            Live audio check for @aroha_lmt — every synced Reel, verified
-            against the backend scan.
+            {account
+              ? `Real-time stream audio health audit for ${account.channel_title || account.username} (${account.username})`
+              : "Live audio track presence and silence detection for YouTube channel uploads"}
           </p>
         </div>
+
         <button
           onClick={handleRescan}
           disabled={scanning || loading}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-[#2A9D8F] transition-colors disabled:opacity-50 shrink-0"
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-50 shrink-0 shadow-sm"
         >
           <RefreshCw size={14} className={scanning ? "animate-spin" : ""} />
-          {scanning ? "Re-scanning..." : "Re-scan Audio Streams"}
+          {scanning ? "Auditing Streams..." : "Re-Scan Audio Streams"}
         </button>
       </div>
 
@@ -128,116 +179,223 @@ function AudioLossContent() {
         ))}
       </div>
 
-      {/* Reels list with per-reel audio status */}
+      {/* Local File Audio Upload Tester */}
+      <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm space-y-4">
+        <div>
+          <h2 className="text-base font-bold text-[#17212B] flex items-center gap-2">
+            <Upload size={18} className="text-[#2A9D8F]" />
+            Direct Video/Audio File Silence &amp; Loss Diagnostic
+          </h2>
+          <p className="text-xs text-[#636E72] mt-0.5">
+            Test any local audio file (.wav) against our PCM silence and frequency spectrum analyzer
+          </p>
+        </div>
+
+        <form onSubmit={handleAnalyzeUpload} className="flex flex-col sm:flex-row items-center gap-3">
+          <input
+            type="file"
+            ref={fileInputRef}
+            accept="audio/*,video/mp4"
+            onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F7F8F5] border border-gray-200 text-xs font-medium text-gray-700 hover:bg-gray-100 transition-colors"
+          >
+            <FileAudio size={15} />
+            {selectedFile ? selectedFile.name : "Select Audio / WAV File"}
+          </button>
+
+          <button
+            type="submit"
+            disabled={!selectedFile || uploading}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-[#17212B] hover:bg-[#2A9D8F] transition-colors disabled:opacity-50 shrink-0"
+          >
+            {uploading ? <Loader2 size={14} className="animate-spin" /> : <Volume2 size={14} />}
+            Analyze Audio Health
+          </button>
+        </form>
+
+        {uploadError && (
+          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+            <AlertTriangle size={15} className="shrink-0 text-red-600" />
+            <span>{uploadError}</span>
+          </div>
+        )}
+
+        {uploadResult && (
+          <div className="p-4 rounded-2xl bg-[#F7F8F5] border border-gray-200/80 flex items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                    uploadResult.status === "intact"
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      : "bg-red-50 text-red-700 border border-red-200"
+                  }`}
+                >
+                  Status: {uploadResult.status}
+                </span>
+                <span className="text-xs font-bold text-gray-800">
+                  Similarity: {(uploadResult.similarity * 100).toFixed(1)}%
+                </span>
+              </div>
+              {uploadResult.details && (
+                <p className="text-[11px] text-gray-600 mt-1">
+                  Duration: {uploadResult.details.duration_s || "—"}s • Silence Ratio:{" "}
+                  {uploadResult.details.silent_ratio != null ? `${(uploadResult.details.silent_ratio * 100).toFixed(1)}%` : "0%"}
+                </p>
+              )}
+            </div>
+            <span className="text-xs font-semibold text-emerald-600">Audit Complete</span>
+          </div>
+        )}
+      </div>
+
+      {/* Synced YouTube Videos List with Per-Video Audio Status */}
       <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
-        <h2 className="text-base font-bold text-[#17212B]">
-          Synced Reels — Audio Status
-        </h2>
-        <p className="text-xs text-[#636E72] mt-0.5">
-          Reels with no audio stream are flagged silent; the rest are intact
-        </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-[#17212B]">
+              Synced YouTube Videos — Audio Stream &amp; Acoustic Status
+            </h2>
+            <p className="text-xs text-[#636E72] mt-0.5">
+              Real FFmpeg + PCM RMS energy audit (`silence_ratio &gt;= 85%` or `rms_db &lt; -45 dBFS` flags Audio Loss) alongside yt-dlp codec checks
+            </p>
+          </div>
+          {audioIssues.length > 0 && (
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+              {audioIssues.length} Alert{audioIssues.length === 1 ? "" : "s"} Logged
+            </span>
+          )}
+        </div>
+
+        {auditError && (
+          <div className="mt-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+            <AlertTriangle size={14} className="shrink-0 text-red-600" />
+            <span>{auditError}</span>
+          </div>
+        )}
 
         {loading ? (
           <p className="text-xs text-[#636E72] py-10 text-center">
-            <Loader2 size={20} className="animate-spin mx-auto mb-2 text-[#2A9D8F]" />
-            Loading synced Reels...
+            <Loader2 size={20} className="animate-spin mx-auto mb-2 text-red-600" />
+            Loading synced video audio streams...
           </p>
-        ) : reels.length === 0 ? (
+        ) : videos.length === 0 ? (
           <div className="py-12 text-center space-y-2">
             <Volume2 size={32} className="mx-auto text-gray-300" />
-            <p className="font-bold text-sm text-[#17212B]">No Reels synced yet</p>
+            <p className="font-bold text-sm text-[#17212B]">No YouTube videos synced yet</p>
             <p className="text-xs text-gray-400">
-              Press Re-scan Audio Streams to sync the profile and check audio.
+              Connect a YouTube channel in Settings to inspect live audio streams.
             </p>
           </div>
         ) : (
           <div className="mt-5 space-y-3">
-            {reels.map((reel) => {
-              const isSilent = silentMediaIds.has(reel.id);
-              const issue = issueByMediaId.get(reel.id);
+            {videos.map((vid) => {
+              const isAudioIntact = !isVideoSilent(vid);
+              const matchedIssue = vid.media_id
+                ? audioIssues.find((iss) => iss.media_id === vid.media_id)
+                : undefined;
               const highlighted =
-                (targetMediaId !== null && targetMediaId === String(reel.id)) ||
-                (targetIssueId !== null && issue?.id === Number(targetIssueId));
+                (targetMediaId !== null && (targetMediaId === vid.id || targetMediaId === String(vid.media_id))) ||
+                (targetIssueId !== null && matchedIssue?.id === Number(targetIssueId));
+              const isAuditing = auditingId === vid.id;
+
               return (
                 <div
-                  key={reel.id}
+                  key={vid.id}
                   className={`flex flex-col sm:flex-row gap-4 p-4 rounded-2xl border ${
                     highlighted
-                      ? "border-[#2A9D8F] ring-2 ring-[#2A9D8F]/30"
-                      : "border-gray-100"
-                  }`}
+                      ? "border-rose-400 ring-2 ring-rose-500/20"
+                      : "border-gray-100 hover:border-gray-200"
+                  } transition-colors`}
                 >
-                  <div className="relative w-24 h-28 rounded-2xl overflow-hidden bg-gray-100 shrink-0 border border-gray-200">
-                    {reel.thumbnail_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={reel.thumbnail_url}
-                        alt="Reel preview"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-gray-400 text-[10px] text-center p-2">
-                        Instagram Reel
-                      </div>
-                    )}
-                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] text-white font-mono uppercase">
-                      REEL
+                  <div className="relative w-28 h-20 rounded-xl overflow-hidden bg-gray-100 shrink-0 border border-gray-200">
+                    <img
+                      src={vid.thumbnail}
+                      alt={vid.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] text-white font-mono">
+                      {vid.duration_sec ? `${Math.floor(vid.duration_sec / 60)}:${(vid.duration_sec % 60).toString().padStart(2, "0")}` : "HD"}
                     </span>
                   </div>
 
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[10px] font-mono text-gray-400">
-                        {reel.platform_media_id || `Media #${reel.id}`}
+                      <span className="text-[10px] font-mono text-gray-500 font-bold">
+                        {vid.id}
                       </span>
-                      {isSilent ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-red-50 text-red-700">
-                          <VolumeX size={10} /> Silent / Muted
+                      {isAudioIntact ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <Volume2 size={11} /> Audio Intact
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700">
-                          <Volume2 size={10} /> Audio Intact
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-rose-50 text-rose-700 border border-rose-200">
+                          <VolumeX size={11} /> {vid.audio_status || "Audio Loss / Silent Track"}
                         </span>
                       )}
-                      {issue?.is_resolved && (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700">
-                          Issue resolved
+                      {vid.audio_deep_audited && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+                          <Radio size={10} /> Deep RMS Audited
                         </span>
                       )}
                     </div>
 
-                    {reel.caption && (
-                      <p className="text-xs text-[#636E72] line-clamp-2 italic mt-1.5">
-                        “{reel.caption}”
-                      </p>
-                    )}
+                    <p className="text-xs font-semibold text-[#17212B] truncate mt-1">
+                      {vid.title}
+                    </p>
 
-                    {isSilent && issue && (
-                      <div className="mt-2.5 p-3 rounded-xl bg-red-50/60 border border-red-100 space-y-1">
-                        <p className="text-xs font-semibold text-red-900">
-                          {issue.title}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+                      <span className="text-[#636E72]">
+                        RMS Level:{" "}
+                        <strong className={`font-mono ${vid.rms_db != null && vid.rms_db < -45 ? "text-rose-600" : "text-[#17212B]"}`}>
+                          {vid.rms_db != null ? `${vid.rms_db.toFixed(1)} dBFS` : "Pending Deep Audit"}
+                        </strong>
+                      </span>
+                      <span className="text-[#636E72]">
+                        Silence Ratio:{" "}
+                        <strong className={`font-mono ${vid.silence_ratio != null && vid.silence_ratio >= 0.85 ? "text-rose-600" : "text-[#17212B]"}`}>
+                          {vid.silence_ratio != null ? `${(vid.silence_ratio * 100).toFixed(1)}%` : "—"}
+                        </strong>
+                      </span>
+                    </div>
+
+                    {!isAudioIntact && (
+                      <div className="mt-2 p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+                        <p className="font-semibold">
+                          {vid.rms_db != null
+                            ? `Silent Track Detected (${vid.rms_db.toFixed(1)} dBFS, ${((vid.silence_ratio || 0) * 100).toFixed(1)}% silence)`
+                            : "Audio Codec Missing (acodec=none)"}
                         </p>
-                        <p className="text-xs text-red-800/80 leading-relaxed">
-                          {issue.description}
+                        <p className="text-[11px] text-red-700 mt-0.5">
+                          Viewers will hear silence or negligible audio. Re-encode video with an active audible AAC or Opus stream.
                         </p>
-                        {issue.recommendation && (
-                          <p className="text-xs text-[#2A9D8F] leading-relaxed">
-                            {issue.recommendation}
-                          </p>
-                        )}
                       </div>
                     )}
 
-                    {reel.permalink && (
+                    <div className="flex flex-wrap items-center gap-3 mt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleDeepAudit(vid.id)}
+                        disabled={isAuditing || scanning}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#17212B] text-white hover:bg-[#2A9D8F] transition-colors disabled:opacity-50"
+                      >
+                        {isAuditing ? <Loader2 size={12} className="animate-spin" /> : <Radio size={12} />}
+                        {isAuditing ? "Running Deep Audit..." : "Run Deep Audit"}
+                      </button>
                       <a
-                        href={reel.permalink}
+                        href={vid.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-[#636E72] hover:text-[#2A9D8F] mt-2"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline"
                       >
-                        View on Instagram <ExternalLink size={11} />
+                        Watch on YouTube <ExternalLink size={10} />
                       </a>
-                    )}
+                    </div>
                   </div>
                 </div>
               );
@@ -254,7 +412,7 @@ export default function AudioLossPage() {
     <Suspense
       fallback={
         <div className="py-20 text-center text-xs text-[#636E72]">
-          <Loader2 size={24} className="animate-spin mx-auto mb-2 text-[#2A9D8F]" />
+          <Loader2 size={24} className="animate-spin mx-auto mb-2 text-red-600" />
           Loading Audio Loss Detector...
         </div>
       }

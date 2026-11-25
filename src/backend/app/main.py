@@ -15,6 +15,7 @@ from .routers import (
     news,
     notifications,
     users,
+    youtube,
 )
 
 
@@ -31,6 +32,7 @@ app = FastAPI(title="AROHA API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:[0-9]+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -61,5 +63,6 @@ for r in (
     instagram.router,
     news.router,
     notifications.router,
+    youtube.router,
 ):
     app.include_router(r)

@@ -1,37 +1,42 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect } from "react";
-import { instagram, consent, type InstagramAccount, type ConsentRecord, ApiError } from "@/services/api";
+import {
+  youtube,
+  consent,
+  type YouTubeAccount,
+  type ConsentRecord,
+  ApiError,
+} from "@/services/api";
 import {
   ShieldCheck,
   CheckCircle2,
   AlertTriangle,
   Loader2,
-  Lock,
   RefreshCw,
-  UserPlus,
-  KeyRound,
+  ExternalLink,
+  Sparkles,
+  Radio,
+  Trash2,
 } from "lucide-react";
-import { InstagramIcon } from "@/components/icons/InstagramIcon";
+import { YouTubeIcon } from "@/components/icons/YouTubeIcon";
 
 export default function SettingsPage() {
-  const [account, setAccount] = useState<InstagramAccount | null>(null);
+  const [account, setAccount] = useState<YouTubeAccount | null>(null);
   const [consents, setConsents] = useState<Record<string, ConsentRecord>>({});
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Any-account connection inputs
-  const [customUsername, setCustomUsername] = useState("");
-  const [customToken, setCustomToken] = useState("");
-  const [showSwitchForm, setShowSwitchForm] = useState(false);
+  // Channel connect form input
+  const [channelInput, setChannelInput] = useState("");
 
   const loadData = async () => {
     setLoading(true);
     try {
       try {
-        const acc = await instagram.getAccount();
+        const acc = await youtube.getAccount();
         setAccount(acc);
       } catch {
         setAccount(null);
@@ -52,49 +57,31 @@ export default function SettingsPage() {
     loadData();
   }, []);
 
-  const handleConnectInstagram = async () => {
-    setError(null);
-    setActionLoading(true);
-    try {
-      const res = await instagram.getConnectUrl();
-      if (res && res.url) {
-        window.location.href = res.url;
-      }
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.detail);
-      } else {
-        setError("Meta API configuration missing. Ensure META_APP_ID and META_APP_SECRET are configured.");
-      }
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleConnectCustomAccount = async (e: React.FormEvent) => {
+  const handleConnectYouTube = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customUsername.trim() && !customToken.trim()) {
-      setError("Please enter an Instagram handle (e.g. @aroha_lmt) or paste a Meta Graph API Access Token.");
+    if (!channelInput.trim()) {
+      setError("Please enter a public YouTube handle (e.g. @freecodecamp) or channel URL.");
       return;
     }
     setError(null);
     setSuccess(null);
     setActionLoading(true);
+
     try {
-      const res = await instagram.connectCustomAccount({
-        username: customUsername.trim() || undefined,
-        access_token: customToken.trim() || undefined,
+      const res = await youtube.connect({
+        handle: channelInput.trim(),
+        max_videos: 6,
       });
       await loadData();
-      setCustomUsername("");
-      setCustomToken("");
-      setShowSwitchForm(false);
-      setSuccess(`Successfully connected @${res.username} and completed full multimedia integrity scan!`);
+      setChannelInput("");
+      setSuccess(
+        `Connected ${res.account.username} (${res.account.subscribers.toLocaleString()} subscribers)! Synced ${res.videos.length} videos.`
+      );
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.detail);
       } else {
-        setError("Failed to connect Instagram account.");
+        setError("Failed to connect YouTube channel. Please check the handle or URL.");
       }
     } finally {
       setActionLoading(false);
@@ -106,14 +93,16 @@ export default function SettingsPage() {
     setError(null);
     setSuccess(null);
     try {
-      const res = await instagram.sync();
+      const res = await youtube.sync();
       await loadData();
-      setSuccess(res.detail || "Synced Instagram metrics and re-audited all Reels & Bio!");
+      setSuccess(
+        `Live scan complete for ${res.account.username}! Refreshed ${res.videos.length} videos and descriptions.`
+      );
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.detail);
       } else {
-        setError("Failed to sync account.");
+        setError("Failed to sync YouTube channel.");
       }
     } finally {
       setActionLoading(false);
@@ -121,7 +110,7 @@ export default function SettingsPage() {
   };
 
   const handleDisconnect = async () => {
-    if (!confirm("Are you sure you want to disconnect this Instagram account? Associated OAuth tokens will be permanently erased.")) {
+    if (!confirm("Disconnect this YouTube channel? Cached video scans and description links will be cleared.")) {
       return;
     }
 
@@ -130,14 +119,14 @@ export default function SettingsPage() {
     setSuccess(null);
 
     try {
-      await instagram.disconnect();
+      await youtube.disconnect();
       setAccount(null);
-      setSuccess("Instagram account disconnected successfully.");
+      setSuccess("YouTube channel disconnected successfully.");
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.detail);
       } else {
-        setError("Failed to disconnect account.");
+        setError("Failed to disconnect YouTube channel.");
       }
     } finally {
       setActionLoading(false);
@@ -170,10 +159,10 @@ export default function SettingsPage() {
     <div className="space-y-8 max-w-4xl">
       <div>
         <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
-          Settings & Account Connections
+          Settings &amp; Channel Connection
         </h1>
         <p className="text-xs text-[#636E72] mt-1">
-          Manage official Meta API integrations, multi-account creator connections, and privacy consents
+          Zero-token, zero-API-key YouTube Creator &amp; Media Auditor connection manager
         </p>
       </div>
 
@@ -190,34 +179,65 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* Instagram Official Integration */}
+      {/* Connected YouTube Channel Card */}
       <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm space-y-6">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 via-rose-500 to-purple-600 text-white flex items-center justify-center shadow-md">
-              <InstagramIcon size={24} />
+            <div className="w-12 h-12 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center shadow-sm">
+              <YouTubeIcon size={26} />
             </div>
             <div>
-              <h2 className="text-base font-bold text-[#17212B]">Official Instagram Graph API Connection</h2>
+              <h2 className="text-base font-bold text-[#17212B]">YouTube Channel Connection</h2>
               <p className="text-xs text-[#636E72] mt-0.5">
-                Connect any Instagram Creator or Business account via Meta OAuth or Graph API Token
+                Zero-token public channel connection powered by yt-dlp metadata extraction
               </p>
             </div>
           </div>
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <Radio size={12} className="animate-pulse text-emerald-600" />
+            Zero Token Mode Active
+          </div>
         </div>
 
-        {account && (
-          <div className="p-5 rounded-2xl bg-[#F7F8F5] border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-[#17212B]">@{account.username}</span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase">
-                  Connected
-                </span>
+        {/* If account is connected */}
+        {account ? (
+          <div className="p-5 rounded-2xl bg-[#F7F8F5] border border-gray-200/80 flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="flex items-center gap-4">
+              {account.avatar_url ? (
+                <img
+                  src={account.avatar_url}
+                  alt={account.username}
+                  className="w-14 h-14 rounded-full border border-gray-200 object-cover shadow-sm"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-bold text-lg">
+                  {account.username.replace("@", "").charAt(0).toUpperCase()}
+                </div>
+              )}
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-extrabold text-base text-[#17212B]">{account.channel_title || account.username}</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    LIVE CONNECTED
+                  </span>
+                </div>
+                <p className="text-xs text-[#636E72] mt-0.5 font-medium">
+                  {account.username} • {account.subscribers.toLocaleString()} subscribers
+                </p>
+                <div className="flex items-center gap-3 mt-1.5 text-[11px] text-[#636E72]">
+                  <span>ID: <code className="bg-gray-100 px-1 py-0.5 rounded text-gray-700">{account.platform_user_id}</code></span>
+                  {account.external_url && (
+                    <a
+                      href={account.external_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[#2A9D8F] hover:underline"
+                    >
+                      View on YouTube <ExternalLink size={10} />
+                    </a>
+                  )}
+                </div>
               </div>
-              <p className="text-xs text-[#636E72] mt-1 font-mono">
-                Platform ID: {account.platform_user_id} • Connected {new Date(account.connected_at).toLocaleDateString()}
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -227,121 +247,85 @@ export default function SettingsPage() {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#2A9D8F] bg-white border border-[#2A9D8F]/30 hover:bg-teal-50 transition-colors disabled:opacity-50"
               >
                 <RefreshCw size={13} className={actionLoading ? "animate-spin" : ""} />
-                Sync & Audit
-              </button>
-              <button
-                onClick={() => setShowSwitchForm(!showSwitchForm)}
-                disabled={actionLoading}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#17212B] bg-white border border-gray-200 hover:bg-gray-100 transition-colors disabled:opacity-50"
-              >
-                <UserPlus size={13} />
-                Switch Account
+                Re-Scan Channel
               </button>
               <button
                 onClick={handleDisconnect}
                 disabled={actionLoading}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-50 transition-colors disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-red-600 bg-white border border-red-200 hover:bg-red-50 transition-colors disabled:opacity-50"
               >
+                <Trash2 size={13} />
                 Disconnect
               </button>
             </div>
           </div>
-        )}
+        ) : null}
 
-        {(!account || showSwitchForm) && (
-          <div className="space-y-5 pt-2">
-            <div className="p-4 rounded-2xl bg-gray-50 border border-gray-200 text-xs text-[#636E72] space-y-2">
-              <div className="flex items-center gap-2 font-semibold text-[#17212B]">
-                <Lock size={14} className="text-[#2A9D8F]" /> Multi-Account Creator Connection (Zero Password Required):
+        {/* Connect Form */}
+        <div className="space-y-4 pt-1">
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 text-xs text-[#636E72] space-y-2">
+            <div className="flex items-center gap-2 font-semibold text-[#17212B]">
+              <Sparkles size={14} className="text-[#2A9D8F]" /> Zero API Key &amp; Zero OAuth Architecture:
+            </div>
+            <ul className="list-disc pl-5 space-y-1 text-[11px]">
+              <li>No Google Cloud Project, OAuth tokens, or YouTube Data API keys required.</li>
+              <li>Connect any public creator channel by typing its handle (e.g. <code>@freecodecamp</code>) or full URL.</li>
+              <li>Automatically pulls real subscriber counts, scans latest videos, checks audio stream health, and audits description links.</li>
+            </ul>
+          </div>
+
+          <form onSubmit={handleConnectYouTube} className="p-5 rounded-2xl bg-[#F7F8F5] border border-gray-200/80 space-y-4">
+            <p className="text-xs font-bold text-[#17212B] uppercase tracking-wider">
+              {account ? "Switch / Connect Another YouTube Channel" : "Connect Public YouTube Channel"}
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-[#17212B] mb-1">
+                YouTube Handle or Channel URL
+              </label>
+              <div className="relative">
+                <YouTubeIcon size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder="e.g. @freecodecamp or https://www.youtube.com/@freecodecamp"
+                  value={channelInput}
+                  onChange={(e) => setChannelInput(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-white border border-gray-200 text-xs text-[#17212B] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
+                />
               </div>
-              <ul className="list-disc pl-5 space-y-1 text-[11px]">
-                <li>Connect via one-click Meta OAuth, or enter <strong>any Instagram Creator/Business handle</strong> or <strong>Meta Graph API Token</strong> below.</li>
-                <li>Access tokens are encrypted at rest via symmetric Fernet cryptography.</li>
-                <li>Connecting an account automatically fetches/seeds its Reels & Bio and executes a full 3-layer integrity scan.</li>
-              </ul>
             </div>
 
-            <form onSubmit={handleConnectCustomAccount} className="p-5 rounded-2xl bg-[#F7F8F5] border border-gray-200/80 space-y-4">
-              <p className="text-xs font-bold text-[#17212B] uppercase tracking-wider">
-                Connect Any Instagram Creator / Business Account
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#17212B] mb-1">
-                    Instagram Handle (Any Creator Account)
-                  </label>
-                  <div className="relative">
-                    <UserPlus size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                      type="text"
-                      placeholder="e.g. @aroha_lmt or @creator_handle"
-                      value={customUsername}
-                      onChange={(e) => setCustomUsername(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-gray-200 text-xs text-[#17212B] focus:outline-none focus:ring-2 focus:ring-[#2A9D8F]/30 focus:border-[#2A9D8F]"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#17212B] mb-1">
-                    Meta Graph API Access Token <span className="text-gray-400 font-normal">(Optional)</span>
-                  </label>
-                  <div className="relative">
-                    <KeyRound size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                      type="password"
-                      placeholder="IG... or EAA... live token"
-                      value={customToken}
-                      onChange={(e) => setCustomToken(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-white border border-gray-200 text-xs text-[#17212B] focus:outline-none focus:ring-2 focus:ring-[#2A9D8F]/30 focus:border-[#2A9D8F]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-[#2A9D8F] hover:bg-[#238478] transition-all shadow-sm disabled:opacity-50"
-                >
-                  {actionLoading ? <Loader2 size={14} className="animate-spin" /> : <InstagramIcon size={14} />}
-                  Connect Account & Run Audit
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleConnectInstagram}
-                  disabled={actionLoading}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-[#17212B] hover:bg-gray-800 transition-all shadow-sm disabled:opacity-50"
-                >
-                  {actionLoading ? <Loader2 size={14} className="animate-spin" /> : <InstagramIcon size={14} />}
-                  One-Click Meta OAuth (@aroha_lmt)
-                </button>
-              </div>
-            </form>
-          </div>
-        )}
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                type="submit"
+                disabled={actionLoading}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-red-600 hover:bg-red-700 transition-all shadow-sm disabled:opacity-50"
+              >
+                {actionLoading ? <Loader2 size={14} className="animate-spin" /> : <YouTubeIcon size={16} />}
+                Connect &amp; Scan Channel
+              </button>
+            </div>
+          </form>
+        </div>
       </div>
 
-      {/* Academic Privacy & Informed Consent System */}
+      {/* Informed Consent & Data Retention System */}
       <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm space-y-6">
         <div>
           <div className="flex items-center gap-2">
             <ShieldCheck size={20} className="text-[#2A9D8F]" />
-            <h2 className="text-base font-bold text-[#17212B]">Data Retention & Informed Consent Policy</h2>
+            <h2 className="text-base font-bold text-[#17212B]">Data Retention &amp; Informed Consent Policy</h2>
           </div>
           <p className="text-xs text-[#636E72] mt-1">
-            AROHA enforces strict academic and ethical compliance. We never store or train on your media without explicit granular consent.
+            AROHA enforces ethical media compliance. We never persist or train on media without explicit consent.
           </p>
         </div>
 
         <div className="divide-y divide-gray-100">
-          {/* Consent 1: Media Retention */}
           <div className="py-4 flex items-center justify-between gap-4">
             <div className="max-w-xl">
               <p className="text-sm font-bold text-[#17212B]">Historical Media Retention</p>
               <p className="text-xs text-[#636E72] mt-0.5 leading-relaxed">
-                Allow AROHA to temporarily retain reference WAV audio fingerprints and video checksums so you can perform longitudinal change comparisons over time.
+                Allow AROHA to retain reference audio fingerprints and video checksums for longitudinal change tracking.
               </p>
             </div>
             <button
@@ -358,12 +342,11 @@ export default function SettingsPage() {
             </button>
           </div>
 
-          {/* Consent 2: Model Training */}
           <div className="py-4 flex items-center justify-between gap-4">
             <div className="max-w-xl">
               <p className="text-sm font-bold text-[#17212B]">AI Model Research Opt-In</p>
               <p className="text-xs text-[#636E72] mt-0.5 leading-relaxed">
-                Explicitly permit anonymized audio-visual lip synchronization feature vectors to be included in our held-out MCA academic evaluation dataset.
+                Explicitly permit anonymized audio-visual lip synchronization feature vectors to be included in our evaluation dataset.
               </p>
             </div>
             <button

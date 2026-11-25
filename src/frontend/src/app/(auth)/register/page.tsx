@@ -38,13 +38,17 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      await auth.register({ name, email, password });
+      await auth.register({ name, full_name: name, email, password });
       router.push("/dashboard");
-    } catch (err) {
+    } catch (err: any) {
       if (err instanceof ApiError) {
         setError(err.detail);
+      } else if (err?.detail) {
+        setError(typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail));
+      } else if (err?.message) {
+        setError(err.message);
       } else {
-        setError("Failed to create account. Please try again.");
+        setError("Failed to create account. Please check backend connection and try again.");
       }
     } finally {
       setLoading(false);

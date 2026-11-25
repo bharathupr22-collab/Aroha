@@ -154,6 +154,13 @@ def _fetch_live_ig_profile(username: str, raw_token: str = "") -> dict:
                 )
                 if me.status_code == 200:
                     data = me.json()
+                    if "followers_count" not in data:
+                        me_metrics = c.get(
+                            ME_URL,
+                            params={"fields": "followers_count,media_count", "access_token": raw_token},
+                        )
+                        if me_metrics.status_code == 200:
+                            data.update(me_metrics.json())
                     data["source"] = "meta_graph_api"
                     return data
         except Exception:
@@ -258,37 +265,24 @@ def _record_accurate_history(
     engagement_rate: float,
     source: str = "instagram_api",
 ):
-    """Store accurate historical points anchored to the account's real current metrics."""
-    db.execute(delete(AnalyticsHistory).where(AnalyticsHistory.connected_account_id == acct_id))
-    db.commit()
-
+    """Store actual historical point anchored to the account's real metrics."""
     now = datetime.now(timezone.utc)
-    offsets = [-28, -24, -20, -16, -12, -8, -4, 0]
-
-    for idx, days_ago in enumerate(offsets):
-        snap_time = now + timedelta(days=days_ago)
-        # Scale past points proportionally to actual followers (never inflating current followers)
-        ratio = 0.86 + (idx * 0.02) if idx < len(offsets) - 1 else 1.0
-        f_val = round(followers * ratio) if followers > 0 else 0.0
-        r_val = round(reach * ratio, 1) if reach > 0 else 0.0
-        e_val = round(engagement_rate * (0.92 + (idx * 0.01)), 2) if engagement_rate > 0 else 0.0
-
-        for m_name, m_val in (
-            ("followers_count", float(f_val)),
-            ("reach", float(r_val)),
-            ("engagement_rate", float(e_val)),
-            ("media_count", float(media_count)),
-        ):
-            db.add(
-                AnalyticsHistory(
-                    connected_account_id=acct_id,
-                    metric_name=m_name,
-                    metric_value=m_val,
-                    reporting_period="day",
-                    source=source,
-                    captured_at=snap_time,
-                )
+    for m_name, m_val in (
+        ("followers_count", float(followers)),
+        ("reach", float(reach)),
+        ("engagement_rate", float(engagement_rate)),
+        ("media_count", float(media_count)),
+    ):
+        db.add(
+            AnalyticsHistory(
+                connected_account_id=acct_id,
+                metric_name=m_name,
+                metric_value=m_val,
+                reporting_period="day",
+                source=source,
+                captured_at=now,
             )
+        )
     db.commit()
 
 
@@ -532,15 +526,6 @@ def connect_custom_account(
 
     metrics = _compute_account_metrics(db=db, user=user, acct=acct, live_profile=profile)
     source, is_demo = _account_data_source(acct, raw_token)
-    _record_accurate_history(
-        db=db,
-        acct_id=acct.id,
-        followers=metrics["followers"],
-        media_count=metrics["media_count"],
-        reach=metrics["reach"],
-        engagement_rate=metrics["engagement_rate"],
-        source=source,
-    )
 
     return {
         "connected": True,
@@ -681,14 +666,6 @@ def callback(
     audit_res = trigger_profile_scan(db=db, user=user)
 
     metrics = _compute_account_metrics(db=db, user=user, acct=acct, live_profile=profile)
-    _record_accurate_history(
-        db=db,
-        acct_id=acct.id,
-        followers=metrics["followers"],
-        media_count=metrics["media_count"],
-        reach=metrics["reach"],
-        engagement_rate=metrics["engagement_rate"],
-    )
 
     if browser:
         return RedirectResponse(url="http://localhost:3000/dashboard/settings?connected=1", status_code=302)
@@ -821,15 +798,18 @@ def growth(days: int = 30, user: User = Depends(get_current_user), db: Session =
         )
 
     series = [{"captured_at": p["captured_at"], "followers": p["followers"]} for p in growth_points]
-    net = (
-        growth_points[-1]["followers"] - growth_points[0]["followers"]
-        if len(growth_points) >= 2
-        else 0.0
-    )
+    follower_snaps = [r for r in rows if r.metric_name == "followers_count"]
+    if len(follower_snaps) >= 2:
+        net = float(follower_snaps[-1].metric_value - follower_snaps[0].metric_value)
+    elif len(growth_points) >= 2:
+        net = float(growth_points[-1]["followers"] - growth_points[0]["followers"])
+    else:
+        net = None
+
     pct_change = (
-        round((net / growth_points[0]["followers"]) * 100, 1)
-        if len(growth_points) >= 2 and growth_points[0]["followers"] > 0
-        else 0.0
+        round((net / follower_snaps[0].metric_value) * 100, 1)
+        if follower_snaps and len(follower_snaps) >= 2 and net is not None and follower_snaps[0].metric_value > 0
+        else None
     )
 
     return {

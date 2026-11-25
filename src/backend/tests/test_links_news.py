@@ -1,4 +1,4 @@
-﻿﻿from datetime import datetime, timezone
+﻿from datetime import datetime, timezone
 
 from app import link_service
 from app.routers import news
@@ -87,6 +87,3 @@ def test_news_refresh_and_list(client, monkeypatch):
     assert client.get("/news/999").status_code == 404
     assert client.get("/news/categories").status_code == 200
     assert len(client.get("/news/trending").json()) == 7
-
-
-

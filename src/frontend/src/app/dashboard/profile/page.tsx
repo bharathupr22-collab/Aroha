@@ -160,7 +160,7 @@ export default function ProfilePage() {
           <span>Danger Zone: Permanent Account Deletion</span>
         </div>
         <p className="text-xs text-red-700 leading-relaxed">
-          Deleting your account immediately purges your profile, associated Instagram OAuth tokens, media references, and link inspection history in compliance with privacy regulations.
+          Deleting your account immediately purges your profile, connected channel records, media references, and link inspection history in compliance with privacy regulations.
         </p>
 
         <button

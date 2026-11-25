@@ -1,11 +1,11 @@
-﻿﻿"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSidebar } from "@/hooks/useSidebar";
 import { useAuth } from "@/hooks/useAuth";
-import { notifications, instagram, type InstagramAccount } from "@/services/api";
+import { notifications, youtube, type YouTubeAccount } from "@/services/api";
 import {
   Home,
   BarChart3,
@@ -20,7 +20,7 @@ import {
   X,
   LogIn,
 } from "lucide-react";
-import { InstagramIcon } from "@/components/icons/InstagramIcon";
+import { YouTubeIcon } from "@/components/icons/YouTubeIcon";
 
 interface NavItem {
   label: string;
@@ -49,7 +49,7 @@ export default function Sidebar() {
   const pathname = usePathname();
   const { user } = useAuth();
   const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [igAccount, setIgAccount] = useState<InstagramAccount | null>(null);
+  const [ytAccount, setYtAccount] = useState<YouTubeAccount | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -57,9 +57,9 @@ export default function Sidebar() {
       notifications.getSummary()
         .then((s) => setUnreadCount(s.unread_count))
         .catch(() => {});
-      instagram.getAccount()
-        .then((acc) => setIgAccount(acc))
-        .catch(() => setIgAccount(null));
+      youtube.getAccount()
+        .then((acc) => setYtAccount(acc))
+        .catch(() => setYtAccount(null));
     };
     fetchStatus();
     const interval = setInterval(fetchStatus, 15000);
@@ -155,7 +155,7 @@ export default function Sidebar() {
         })}
       </nav>
 
-      {/* Connect Instagram button & Bottom Items */}
+      {/* Connect YouTube button & Bottom Items */}
       <div className="px-2 py-2 border-t border-white/10">
         {user && (
           <Link
@@ -163,14 +163,14 @@ export default function Sidebar() {
             onClick={() => setMobileOpen(false)}
             className={`
               flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200
-              ${igAccount ? "text-emerald-400 hover:bg-white/5" : "text-gray-400 hover:bg-white/5 hover:text-white"}
+              ${ytAccount ? "text-red-400 hover:bg-white/5" : "text-gray-400 hover:bg-white/5 hover:text-white"}
             `}
-            title={!expanded ? (igAccount ? `@${igAccount.username} (Connected)` : "Connect Instagram") : undefined}
+            title={!expanded ? (ytAccount ? `${ytAccount.username} (Connected)` : "Connect YouTube") : undefined}
           >
-            <InstagramIcon size={20} className="shrink-0" />
+            <YouTubeIcon size={20} className="shrink-0" />
             {expanded && (
               <span className="text-sm font-medium whitespace-nowrap truncate">
-                {igAccount ? `@${igAccount.username}` : "Connect Instagram"}
+                {ytAccount ? ytAccount.username : "Connect YouTube"}
               </span>
             )}
           </Link>

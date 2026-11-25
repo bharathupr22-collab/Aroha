@@ -8,11 +8,10 @@ import {
   ShieldCheck,
   Sparkles,
   ArrowRight,
-  TrendingUp,
   CheckCircle2,
   Lock,
 } from "lucide-react";
-import { InstagramIcon } from "@/components/icons/InstagramIcon";
+import { YouTubeIcon } from "@/components/icons/YouTubeIcon";
 
 export default function LandingPage() {
   return (
@@ -76,8 +75,8 @@ export default function LandingPage() {
           </h1>
 
           <p className="mt-6 text-lg sm:text-xl text-[#636E72] max-w-2xl mx-auto leading-relaxed">
-            AROHA empowers creators and businesses with real-time Instagram performance analytics,
-            broken promotional link detection, reel audio integrity tracking, and AI-driven lip-sync mismatch analysis.
+            AROHA empowers YouTube creators and media teams with zero-token performance analytics,
+            broken promotional link detection, audio stream integrity tracking, and AI-driven lip-sync mismatch analysis.
           </p>
 
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
@@ -91,7 +90,7 @@ export default function LandingPage() {
               href="/login"
               className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full text-base font-semibold text-[#17212B] bg-white border border-gray-200 hover:border-[#2A9D8F] hover:bg-gray-50 transition-all shadow-sm"
             >
-              <InstagramIcon size={18} className="text-[#2A9D8F]" /> Connect Instagram
+              <YouTubeIcon size={18} /> Connect
             </Link>
           </div>
 
@@ -99,7 +98,7 @@ export default function LandingPage() {
           <div className="mt-16 grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto text-left">
             <div className="p-4 rounded-2xl bg-white/70 border border-gray-100 shadow-sm backdrop-blur-sm">
               <p className="text-2xl font-bold text-[#17212B]">360&deg;</p>
-              <p className="text-xs text-[#636E72] mt-0.5">Account & Reel Insights</p>
+              <p className="text-xs text-[#636E72] mt-0.5">Channel &amp; Video Insights</p>
             </div>
             <div className="p-4 rounded-2xl bg-white/70 border border-gray-100 shadow-sm backdrop-blur-sm">
               <p className="text-2xl font-bold text-[#2A9D8F]">SSRF-Safe</p>
@@ -139,13 +138,13 @@ export default function LandingPage() {
               <div className="w-12 h-12 rounded-2xl bg-[#2A9D8F]/10 text-[#2A9D8F] flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
                 <BarChart3 size={24} />
               </div>
-              <h3 className="text-xl font-bold text-[#17212B] mb-2">Instagram Analytics & Growth</h3>
+              <h3 className="text-xl font-bold text-[#17212B] mb-2">Channel Analytics &amp; Benchmarks</h3>
               <p className="text-sm text-[#636E72] leading-relaxed mb-4">
-                Monitor true engagement rates, reach, net follower growth snapshots, and time-series trends without inflated vanity metrics.
+                Monitor subscriber snapshots, per-video views, true engagement rates, and 126K+ national dataset benchmarks without vanity metrics.
               </p>
               <ul className="text-xs text-[#636E72] space-y-1.5">
-                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#2A9D8F]" /> Net follower growth & unfollowers estimation</li>
-                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#2A9D8F]" /> Standardised engagement calculations</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#2A9D8F]" /> Subscriber history &amp; video engagement charts</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#2A9D8F]" /> One-click academic CSV dataset export</li>
               </ul>
             </div>
 
@@ -156,7 +155,7 @@ export default function LandingPage() {
               </div>
               <h3 className="text-xl font-bold text-[#17212B] mb-2">Promotional Link Validator</h3>
               <p className="text-sm text-[#636E72] leading-relaxed mb-4">
-                Validate affiliate URLs, bio links, and sponsor landing pages against 404/500 errors, broken redirects, and security threats.
+                Validate affiliate URLs, description links, and sponsor landing pages against 404/500 errors, broken redirects, and security threats.
               </p>
               <ul className="text-xs text-[#636E72] space-y-1.5">
                 <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#A78BFA]" /> SSRF-protected multi-hop redirect verification</li>
@@ -169,13 +168,13 @@ export default function LandingPage() {
               <div className="w-12 h-12 rounded-2xl bg-[#E9B44C]/20 text-[#E9B44C] flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
                 <Volume2 size={24} />
               </div>
-              <h3 className="text-xl font-bold text-[#17212B] mb-2">Reel Audio Loss Detector</h3>
+              <h3 className="text-xl font-bold text-[#17212B] mb-2">Audio Loss Detector</h3>
               <p className="text-sm text-[#636E72] leading-relaxed mb-4">
-                Detect if copyright strikes or platform mute rules disabled your audio. Uses acoustic spectrogram fingerprinting.
+                Detect if copyright strikes or silent dropouts disabled your audio track. Uses stream metadata checks and RMS acoustic analysis.
               </p>
               <ul className="text-xs text-[#636E72] space-y-1.5">
-                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#E9B44C]" /> Cosine similarity on acoustic fingerprints</li>
-                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#E9B44C]" /> Detects silent audio, replaced audio & mutes</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#E9B44C]" /> Acoustic RMS energy &amp; spectral inspection</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#E9B44C]" /> Detects missing audio streams &amp; silent mutes</li>
               </ul>
             </div>
 
@@ -199,12 +198,12 @@ export default function LandingPage() {
               <div className="w-12 h-12 rounded-2xl bg-[#2A9D8F]/10 text-[#2A9D8F] flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
                 <Newspaper size={24} />
               </div>
-              <h3 className="text-xl font-bold text-[#17212B] mb-2">Trends & Industry News</h3>
+              <h3 className="text-xl font-bold text-[#17212B] mb-2">Trends &amp; Industry News</h3>
               <p className="text-sm text-[#636E72] leading-relaxed mb-4">
-                Pinterest-inspired dynamic visual feed tracking algorithm changes, Reels formats, AI creator tools, and marketing announcements.
+                Clean dynamic news feed tracking YouTube India policy updates, Shorts formats, AI creator tools, and monetization announcements.
               </p>
               <ul className="text-xs text-[#636E72] space-y-1.5">
-                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#2A9D8F]" /> Categorized RSS feed ingestion</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#2A9D8F]" /> Categorized Google News RSS ingestion</li>
                 <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-[#2A9D8F]" /> Full-text search and trending stories</li>
               </ul>
             </div>
@@ -214,13 +213,13 @@ export default function LandingPage() {
               <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform">
                 <ShieldCheck size={24} />
               </div>
-              <h3 className="text-xl font-bold text-[#17212B] mb-2">User Privacy & Consent</h3>
+              <h3 className="text-xl font-bold text-[#17212B] mb-2">User Privacy &amp; Consent</h3>
               <p className="text-sm text-[#636E72] leading-relaxed mb-4">
-                Zero password harvesting. Official Meta OAuth with Fernet token encryption at rest and explicit media retention consent.
+                Zero password harvesting, zero OAuth tokens, and zero API keys required. Audited securely with explicit media retention consent.
               </p>
               <ul className="text-xs text-[#636E72] space-y-1.5">
-                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-600" /> Explicit model-training opt-in controls</li>
-                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-600" /> Instant one-click token revocation</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-600" /> Explicit model-training &amp; retention controls</li>
+                <li className="flex items-center gap-2"><CheckCircle2 size={14} className="text-emerald-600" /> Instant one-click channel disconnect</li>
               </ul>
             </div>
           </div>
@@ -233,12 +232,12 @@ export default function LandingPage() {
           <div className="flex flex-col md:flex-row items-center justify-between gap-8">
             <div className="max-w-2xl">
               <div className="inline-flex items-center gap-2 text-[#E9B44C] text-sm font-semibold mb-2">
-                <Lock size={16} /> Official Meta API Compliance
+                <Lock size={16} /> Zero-Token Privacy Architecture
               </div>
-              <h3 className="text-2xl sm:text-3xl font-bold">Your Credentials Never Touch Our Database</h3>
+              <h3 className="text-2xl sm:text-3xl font-bold">Your Credentials Never Touch External APIs</h3>
               <p className="mt-3 text-sm text-gray-400 leading-relaxed">
-                AROHA strictly uses the official Instagram Graph API OAuth protocol. We never ask for your Instagram password,
-                never scrape private sessions, and isolate every user&apos;s analytical reports. Public website features remain available without Instagram connection.
+                AROHA operates cleanly via public metadata inspection without OAuth tokens or Google Cloud API keys. We never ask for your channel password,
+                defend outbound link crawling against SSRF attacks, and isolate every user&apos;s audit reports.
               </p>
             </div>
             <Link

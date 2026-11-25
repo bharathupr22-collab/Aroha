@@ -2,16 +2,29 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 
 # ==========================================
 # AUTHENTICATION & USER SCHEMAS
 # ==========================================
 class RegisterIn(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+    name: Optional[str] = Field(default=None, max_length=120)
+    full_name: Optional[str] = Field(default=None, max_length=120)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_name(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            val = data.get("full_name") or data.get("name")
+            if not val or not str(val).strip():
+                raise ValueError("Name is required")
+            val_str = str(val).strip()
+            data["name"] = val_str
+            data["full_name"] = val_str
+        return data
 
     @field_validator("password")
     @classmethod
@@ -36,6 +49,13 @@ class UserOut(BaseModel):
     name: str
     email: EmailStr
     created_at: datetime
+    full_name: Optional[str] = None
+
+    @model_validator(mode="after")
+    def set_full_name(self) -> "UserOut":
+        if not self.full_name and self.name:
+            self.full_name = self.name
+        return self
 
 
 class Token(BaseModel):

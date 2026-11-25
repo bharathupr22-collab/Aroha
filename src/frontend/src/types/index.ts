@@ -127,3 +127,85 @@ export type SyncStatus =
   | "audio_ahead"
   | "video_ahead"
   | "insufficient_data";
+
+// ==========================================
+// YOUTUBE ZERO-TOKEN AUDITOR TYPES
+// ==========================================
+export interface YouTubeAccount {
+  platform: string;
+  platform_user_id: string;
+  username: string;
+  channel_title?: string;
+  avatar_url?: string | null;
+  external_url?: string | null;
+  subscribers: number;
+  connection_status: string;
+  connected_at?: string;
+}
+
+export interface YouTubeVideo {
+  id: string;
+  media_id?: number;
+  title: string;
+  description?: string;
+  url: string;
+  thumbnail: string;
+  views: number;
+  likes: number;
+  comments: number;
+  duration_sec: number;
+  engagement_rate?: number;
+  audio_status: "Audio Intact" | "Audio Missing / Muted" | string;
+  has_audio: boolean;
+  broken_links_count?: number;
+  created_at?: string;
+  published_at?: string;
+}
+
+export interface YouTubeAnalyticsSummary {
+  subscribers: number;
+  recent_views: number;
+  recent_likes: number;
+  recent_comments: number;
+  videos_scanned: number;
+  avg_engagement_rate: number;
+  unresolved_issues?: number;
+}
+
+export interface YouTubeSnapshot {
+  date: string;
+  subscribers: number;
+}
+
+export interface YouTubeAnalytics {
+  channel: {
+    username: string;
+    channel_title: string;
+    avatar_url?: string | null;
+    external_url?: string | null;
+  };
+  summary: YouTubeAnalyticsSummary;
+  videos: YouTubeVideo[];
+  history: YouTubeSnapshot[];
+}
+
+export interface YouTubeLinkCheckResult {
+  url: string;
+  status_code: number | null;
+  final_url: string | null;
+  response_time_ms: number;
+  is_broken: boolean;
+  validation_result: string;
+  issue_description?: string | null;
+}
+
+export interface YouTubeTrendArticle {
+  id: string;
+  title: string;
+  description?: string | null;
+  source: string;
+  article_url: string;
+  published_at?: string | null;
+  category: string;
+}
+

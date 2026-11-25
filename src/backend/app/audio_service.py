@@ -77,6 +77,24 @@ def silent_ratio(x: np.ndarray) -> float:
     return float((rms < SILENCE_RMS).mean())
 
 
+def measure_audio_metrics(test_wav: bytes) -> dict:
+    """Compute real RMS dBFS, silence ratio, duration, and silent-track classification."""
+    x = load_wav(test_wav)
+    duration_s = round(len(x) / SAMPLE_RATE, 2) if len(x) else 0.0
+    sr = round(silent_ratio(x), 3)
+    rms_all = float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0
+    rms_db = round(float(20.0 * np.log10(max(rms_all, 1e-10))), 2)
+    is_silent = bool(len(x) == 0 or sr >= 0.85 or rms_db < -45.0)
+    return {
+        "rms_db": rms_db,
+        "silence_ratio": sr,
+        "duration_s": duration_s,
+        "is_silent": is_silent,
+        "audio_status": "Audio Loss / Silent Track" if is_silent else "Audio Intact",
+        "has_audio": not is_silent,
+    }
+
+
 def analyse(reference_fp: str | None, test_wav: bytes) -> tuple[str, float, dict]:
     """Return (status, similarity, details). status: missing|partially_silent|replaced|changed|intact."""
     x = load_wav(test_wav)

@@ -22,11 +22,15 @@ export default function LoginPage() {
     try {
       await auth.login({ email, password });
       router.push("/dashboard");
-    } catch (err) {
+    } catch (err: any) {
       if (err instanceof ApiError) {
         setError(err.detail);
+      } else if (err?.detail) {
+        setError(typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail));
+      } else if (err?.message) {
+        setError(err.message);
       } else {
-        setError("An unexpected error occurred. Please try again.");
+        setError("Invalid email or password. Please try again.");
       }
     } finally {
       setLoading(false);

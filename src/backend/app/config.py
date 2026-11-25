@@ -10,7 +10,12 @@ class Settings(BaseSettings):
     access_token_minutes: int = 60
     cookie_name: str = "aroha_session"
     cookie_secure: bool = False
-    cors_origins: list[str] = ["http://localhost:3000"]
+    cors_origins: list[str] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    ]
     news_feeds: list[str] = [
         "https://techcrunch.com/category/social/feed/",
         "https://www.socialmediatoday.com/feeds/news/",

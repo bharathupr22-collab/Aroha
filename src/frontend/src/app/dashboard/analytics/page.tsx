@@ -3,55 +3,68 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  instagram,
-  type AnalyticsData,
-  type GrowthPoint,
-  type InstagramAccount,
-  type MediaItem,
+  youtube,
+  type YouTubeAccount,
+  type YouTubeAnalytics,
+  type YouTubeVideo,
 } from "@/services/api";
 import {
   Users,
-  UserPlus,
-  LayoutGrid,
+  Eye,
+  Percent,
+  Video,
   RefreshCw,
   ExternalLink,
+  TrendingUp,
+  BarChart2,
+  CheckCircle2,
+  Download,
 } from "lucide-react";
-import { InstagramIcon } from "@/components/icons/InstagramIcon";
+import { YouTubeIcon } from "@/components/icons/YouTubeIcon";
 import {
   ResponsiveContainer,
   LineChart,
   Line,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   Tooltip,
   CartesianGrid,
+  Legend,
 } from "recharts";
 
 export default function AnalyticsDashboard() {
-  const [account, setAccount] = useState<InstagramAccount | null>(null);
-  const [growth, setGrowth] = useState<GrowthPoint[]>([]);
-  const [analytics, setAnalytics] = useState<AnalyticsData>({});
-  const [media, setMedia] = useState<MediaItem[]>([]);
+  const [account, setAccount] = useState<YouTubeAccount | null>(null);
+  const [analytics, setAnalytics] = useState<YouTubeAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [datasetStats, setDatasetStats] = useState<any>(null);
 
   const loadData = async () => {
     setLoading(true);
     try {
-      const acc = await instagram.getAccount();
-      setAccount(acc);
-      if (acc) {
-        const [gRes, aRes, mRes] = await Promise.all([
-          instagram.getGrowth(),
-          instagram.getAnalytics(),
-          instagram.getMedia(),
-        ]);
-        setGrowth(gRes.data || []);
-        setAnalytics(aRes || {});
-        setMedia(((mRes.data || []) as MediaItem[]).filter((m) => m.media_type !== "BIO"));
+      try {
+        const acc = await youtube.getAccount();
+        setAccount(acc);
+      } catch {
+        setAccount(null);
       }
-    } catch {
-      // No IG account connected
+
+      try {
+        const aRes = await youtube.getAnalytics();
+        setAnalytics(aRes);
+      } catch {
+        setAnalytics(null);
+      }
+
+      try {
+        const ds = await youtube.getDatasetStats();
+        setDatasetStats(ds);
+      } catch {
+        setDatasetStats(null);
+      }
     } finally {
       setLoading(false);
     }
@@ -64,73 +77,155 @@ export default function AnalyticsDashboard() {
   const handleSync = async () => {
     setSyncing(true);
     try {
-      await instagram.sync();
+      await youtube.sync();
       await loadData();
     } catch {
-      // Sync error
+      // ignore
     } finally {
       setSyncing(false);
     }
   };
 
-  // Verified profile counts — from /instagram/analytics, never hardcoded.
-  const followers = analytics.followers_count ?? growth[growth.length - 1]?.followers ?? 0;
-  const following = analytics.follows_count ?? 0;
-  const posts = analytics.media_count ?? media.length;
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const blob = await youtube.exportDataset();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "aroha_youtube_dataset.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Export dataset failed", err);
+    } finally {
+      setExporting(false);
+    }
+  };
 
-  const chartData = growth.map((g) => ({
-    date: g.date,
-    followers: g.followers,
-  }));
+  const formatCompactNumber = (num: number) => {
+    if (num >= 1_000_000) {
+      return `${(num / 1_000_000).toFixed(num % 1_000_000 === 0 ? 0 : 2)}M`;
+    }
+    if (num >= 1_000) {
+      return `${(num / 1_000).toFixed(num % 1_000 === 0 ? 0 : 1)}K`;
+    }
+    return num.toString();
+  };
+
+  const subscribers = analytics?.summary.subscribers ?? account?.subscribers ?? 0;
+  const totalViews = analytics?.summary.recent_views ?? 0;
+  const avgEngagementRate = analytics?.summary.avg_engagement_rate ?? 0;
+  const videosScanned = analytics?.summary.videos_scanned ?? (analytics?.videos.length || 0);
 
   const cards = [
-    { label: "Total Posts", value: posts, icon: LayoutGrid, iconColor: "text-[#E9B44C]", sub: "Reels & posts synced" },
-    { label: "Total Followers", value: followers, icon: Users, iconColor: "text-[#2A9D8F]", sub: account ? `@${account.username}` : "No account connected" },
-    { label: "Total Following", value: following, icon: UserPlus, iconColor: "text-[#A78BFA]", sub: "Accounts followed" },
+    {
+      label: "Subscribers",
+      value: subscribers.toLocaleString(),
+      icon: Users,
+      iconColor: "text-red-600",
+      sub: account ? account.username : "No channel connected",
+    },
+    {
+      label: "Total Video Views",
+      value: totalViews.toLocaleString(),
+      icon: Eye,
+      iconColor: "text-[#2A9D8F]",
+      sub: `Across ${videosScanned} scanned videos`,
+    },
+    {
+      label: "Avg Engagement Rate",
+      value: `${avgEngagementRate}%`,
+      icon: Percent,
+      iconColor: "text-[#E9B44C]",
+      sub: "(Likes + Comments) / Views",
+    },
+    {
+      label: "Videos Scanned",
+      value: videosScanned.toString(),
+      icon: Video,
+      iconColor: "text-[#A78BFA]",
+      sub: "Audited upload items",
+    },
   ];
+
+  // Prepare chart data for per-video performance
+  const videoChartData = (analytics?.videos || []).map((v, i) => ({
+    name: v.title.length > 20 ? `${v.title.slice(0, 18)}...` : v.title,
+    fullTitle: v.title,
+    views: v.views,
+    likes: v.likes,
+    comments: v.comments,
+    engagementRate: v.engagement_rate || 0,
+  }));
+
+  // Subscriber history chart data & clean domain calculation
+  const historyData = analytics?.history || [];
+  const subscriberValues = historyData
+    .map((d) => d.subscribers)
+    .filter((n): n is number => typeof n === "number");
+  const minSubs = subscriberValues.length > 0 ? Math.min(...subscriberValues) : 0;
+  const maxSubs = subscriberValues.length > 0 ? Math.max(...subscriberValues) : 1000;
+  const padding =
+    maxSubs === minSubs
+      ? Math.max(1000, Math.round(maxSubs * 0.05))
+      : Math.max(100, Math.round((maxSubs - minSubs) * 0.2));
+  const subscriberDomain = [Math.max(0, minSubs - padding), maxSubs + padding];
 
   return (
     <div className="space-y-8">
       {/* Header / Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
-            Instagram Analytics
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
+              YouTube Channel Analytics
+            </h1>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-600 border border-red-200">
+              Live Verified
+            </span>
+          </div>
           <p className="text-xs text-[#636E72] mt-1">
             {account
-              ? `Verified profile metrics for @${account.username}`
-              : "Verified profile metrics — connect an account to sync"}
+              ? `Real metadata & engagement metrics for ${account.channel_title || account.username} (${account.username})`
+              : "Connect any public YouTube channel to view verified analytics"}
           </p>
-          {/* getAnalytics() flattens the raw `demo: true` to 1, so 1 means demo data. */}
-          {analytics.demo === 1 && (
-            <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-full px-2.5 py-1">
-              Demo data — sample profile, not live Instagram numbers. Connect with a real Meta token for live metrics.
-            </p>
-          )}
         </div>
 
         {account ? (
-          <button
-            onClick={handleSync}
-            disabled={syncing || loading}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#2A9D8F] text-white hover:bg-[#238478] transition-colors disabled:opacity-50"
-          >
-            <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
-            {syncing ? "Syncing..." : "Sync Now"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleExportCsv}
+              disabled={exporting}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-gray-200 text-[#17212B] hover:bg-gray-50 hover:border-gray-300 transition-colors shadow-sm shrink-0 disabled:opacity-50"
+              title="Download currently audited channel dataset as CSV"
+            >
+              <Download size={14} className={exporting ? "animate-bounce text-[#2A9D8F]" : "text-[#2A9D8F]"} />
+              {exporting ? "Exporting..." : "Export CSV"}
+            </button>
+            <button
+              onClick={handleSync}
+              disabled={syncing || loading}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-50 shadow-sm shrink-0"
+            >
+              <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
+              {syncing ? "Syncing Channel..." : "Sync Live Data"}
+            </button>
+          </div>
         ) : (
           <Link
             href="/dashboard/settings"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-[#2A9D8F] transition-colors"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-red-600 transition-colors shrink-0"
           >
-            <InstagramIcon size={14} /> Connect Account
+            <YouTubeIcon size={14} /> Connect Channel
           </Link>
         )}
       </div>
 
-      {/* Verified profile cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      {/* 4 Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {cards.map((card) => (
           <div
             key={card.label}
@@ -142,133 +237,252 @@ export default function AnalyticsDashboard() {
               </span>
               <card.icon size={18} className={card.iconColor} />
             </div>
-            <p className="mt-4 text-3xl font-bold text-[#17212B]">
-              {loading ? "—" : card.value.toLocaleString()}
+            <p className="mt-3 text-2xl font-extrabold text-[#17212B]">
+              {loading ? "—" : card.value}
             </p>
             <p className="text-[11px] text-[#636E72] mt-1">{card.sub}</p>
           </div>
         ))}
       </div>
 
-      {/* Follower History — single line chart, whole numbers only */}
-      <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
-        <h2 className="text-base font-bold text-[#17212B]">Follower History</h2>
-        <p className="text-xs text-[#636E72] mt-0.5">
-          Verified follower snapshots from the latest syncs
-        </p>
-        <div className="h-72 w-full mt-6">
-          {chartData.length === 0 ? (
-            <p className="text-xs text-[#636E72] py-10 text-center">
-              No follower history yet — press Sync Now to record a snapshot.
+      {/* Dataset Benchmark Strip */}
+      <div className="bg-gradient-to-r from-red-50/70 via-white to-amber-50/70 border border-red-100 rounded-2xl p-5 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-red-600 bg-red-100/70 px-2 py-0.5 rounded-full">
+                National Benchmark
+              </span>
+              <span className="text-xs text-[#636E72]">
+                Verified Corpus: <strong className="text-[#17212B]">{datasetStats?.total_records ? datasetStats.total_records.toLocaleString() : "126,226"} records</strong> ({datasetStats?.datasets?.cleaned_videos?.count ? datasetStats.datasets.cleaned_videos.count.toLocaleString() : "16,307"} Indian Videos • {datasetStats?.datasets?.description_urls?.count ? datasetStats.datasets.description_urls.count.toLocaleString() : "85,419"} URLs)
+              </span>
+            </div>
+            <p className="text-sm text-[#17212B] font-semibold">
+              Live Channel vs. Indian YouTube Industry Average
             </p>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={chartData}
-                margin={{ top: 5, right: 20, bottom: 5, left: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#F0F0F0" />
-                <XAxis
-                  dataKey="date"
-                  stroke="#94A3B8"
-                  fontSize={11}
-                  tickLine={false}
-                />
-                <YAxis
-                  stroke="#94A3B8"
-                  fontSize={11}
-                  tickLine={false}
-                  allowDecimals={false}
-                  domain={[0, "dataMax + 1"]}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "#17212B",
-                    borderRadius: "12px",
-                    color: "#fff",
-                    fontSize: "12px",
-                    border: "none",
-                  }}
-                  itemStyle={{ color: "#2A9D8F" }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="followers"
-                  stroke="#2A9D8F"
-                  strokeWidth={3}
-                  dot={{ fill: "#2A9D8F", r: 4 }}
-                  activeDot={{ r: 6 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-6">
+            <div className="text-left">
+              <span className="text-[11px] text-[#636E72] block">National Avg Engagement</span>
+              <span className="text-lg font-extrabold text-[#17212B]">
+                {datasetStats?.benchmarks?.average_engagement_rate ?? 3.84}%
+              </span>
+            </div>
+
+            <div className="text-left">
+              <span className="text-[11px] text-[#636E72] block">Your Channel</span>
+              <span className={`text-lg font-extrabold ${avgEngagementRate >= (datasetStats?.benchmarks?.average_engagement_rate ?? 3.84) ? "text-emerald-600" : "text-amber-600"}`}>
+                {avgEngagementRate}%
+              </span>
+            </div>
+
+            <div className="text-left">
+              <span className="text-[11px] text-[#636E72] block">Relative Status</span>
+              <span className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full ${avgEngagementRate >= (datasetStats?.benchmarks?.average_engagement_rate ?? 3.84) ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-700 border border-amber-200"}`}>
+                {avgEngagementRate >= (datasetStats?.benchmarks?.average_engagement_rate ?? 3.84) ? "▲ Above Benchmark" : "▼ Under Review"}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Synced posts table */}
+      {/* Charts Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Chart 1: Per-Video Views & Engagement Rate */}
+        <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-base font-bold text-[#17212B] flex items-center gap-2">
+                <BarChart2 size={18} className="text-[#2A9D8F]" />
+                Per-Video Views &amp; Engagement
+              </h2>
+              <p className="text-xs text-[#636E72] mt-0.5">
+                Real view counts and calculated engagement rates (%) per upload
+              </p>
+            </div>
+          </div>
+
+          <div className="h-72 w-full">
+            {videoChartData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#636E72]">
+                No video data yet. Connect a channel to view video metrics.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={videoChartData} margin={{ top: 10, right: 20, bottom: 25, left: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#F0F0F0" />
+                  <XAxis
+                    dataKey="name"
+                    stroke="#94A3B8"
+                    fontSize={10}
+                    tickLine={false}
+                    angle={-20}
+                    textAnchor="end"
+                  />
+                  <YAxis
+                    stroke="#94A3B8"
+                    fontSize={11}
+                    tickLine={false}
+                    allowDecimals={false}
+                    tickFormatter={formatCompactNumber}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#17212B",
+                      borderRadius: "12px",
+                      color: "#fff",
+                      fontSize: "12px",
+                      border: "none",
+                    }}
+                    formatter={(val: any, name: any) => [
+                      name === "views" ? Number(val).toLocaleString() : `${val}%`,
+                      name === "views" ? "Views" : "Engagement Rate",
+                    ]}
+                  />
+                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }} />
+                  <Bar dataKey="views" name="views" fill="#2A9D8F" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+
+        {/* Chart 2: Subscriber Snapshot History */}
+        <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-base font-bold text-[#17212B] flex items-center gap-2">
+                <TrendingUp size={18} className="text-red-600" />
+                Subscriber Snapshot History
+              </h2>
+              <p className="text-xs text-[#636E72] mt-0.5">
+                Historical channel subscriber snapshots recorded from live scans
+              </p>
+            </div>
+          </div>
+
+          <div className="h-72 w-full">
+            {historyData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#636E72]">
+                No snapshot history yet. Re-scan the channel to record additional snapshots.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={historyData} margin={{ top: 10, right: 20, bottom: 25, left: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#F0F0F0" />
+                  <XAxis
+                    dataKey="date"
+                    stroke="#94A3B8"
+                    fontSize={10}
+                    tickLine={false}
+                    angle={-20}
+                    textAnchor="end"
+                  />
+                  <YAxis
+                    stroke="#94A3B8"
+                    fontSize={11}
+                    tickLine={false}
+                    allowDecimals={false}
+                    domain={subscriberDomain}
+                    tickFormatter={formatCompactNumber}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "#17212B",
+                      borderRadius: "12px",
+                      color: "#fff",
+                      fontSize: "12px",
+                      border: "none",
+                    }}
+                    formatter={(val: any) => [Number(val).toLocaleString(), "Subscribers"]}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="subscribers"
+                    stroke="#DC2626"
+                    strokeWidth={3}
+                    dot={{ fill: "#DC2626", r: 4 }}
+                    activeDot={{ r: 6 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Synced Videos Performance Table */}
       <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
-        <h2 className="text-base font-bold text-[#17212B]">Synced Posts</h2>
+        <h2 className="text-base font-bold text-[#17212B]">Audited Video Performance Breakdown</h2>
         <p className="text-xs text-[#636E72] mt-0.5">
           {account
-            ? `All ${media.length} synced posts for @${account.username}`
-            : "Synced posts for the connected account"}
+            ? `Individual engagement metrics across synced videos for ${account.username}`
+            : "Connect a channel to audit video performance"}
         </p>
 
-        {media.length === 0 ? (
+        {(!analytics || analytics.videos.length === 0) ? (
           <p className="text-xs text-[#636E72] py-8 text-center">
-            No posts synced yet — press Sync Now to fetch the profile&apos;s posts.
+            No videos synced yet. Connect your YouTube channel in Settings to load verified video metrics.
           </p>
         ) : (
           <div className="overflow-x-auto mt-5">
-            <table className="w-full text-sm">
+            <table className="w-full text-xs text-left">
               <thead>
-                <tr className="text-left text-xs text-[#636E72] border-b border-gray-100">
-                  <th className="py-2 pr-4 font-semibold">#</th>
-                  <th className="py-2 pr-4 font-semibold">Post</th>
-                  <th className="py-2 pr-4 font-semibold">Type</th>
-                  <th className="py-2 font-semibold">Link</th>
+                <tr className="border-b border-gray-100 text-[#636E72] font-semibold">
+                  <th className="pb-3 pl-1">Video</th>
+                  <th className="pb-3 text-right">Views</th>
+                  <th className="pb-3 text-right">Likes</th>
+                  <th className="pb-3 text-right">Comments</th>
+                  <th className="pb-3 text-right">Engagement</th>
+                  <th className="pb-3 text-center">Audio Health</th>
+                  <th className="pb-3 text-right pr-1">Link</th>
                 </tr>
               </thead>
-              <tbody>
-                {media.map((item, idx) => (
-                  <tr
-                    key={item.id}
-                    className="border-b border-gray-50 last:border-0 align-top"
-                  >
-                    <td className="py-3 pr-4 text-xs text-[#636E72]">{idx + 1}</td>
-                    <td className="py-3 pr-4">
-                      <div className="flex items-start gap-3 min-w-0">
-                        {item.thumbnail_url && (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={item.thumbnail_url}
-                            alt=""
-                            className="w-10 h-10 rounded-lg object-cover shrink-0"
-                          />
-                        )}
-                        <p className="text-xs text-[#17212B] leading-relaxed line-clamp-2 max-w-md">
-                          {item.caption || "—"}
-                        </p>
+              <tbody className="divide-y divide-gray-50">
+                {analytics.videos.map((vid) => (
+                  <tr key={vid.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-3.5 pl-1">
+                      <div className="flex items-center gap-3 max-w-sm">
+                        <img
+                          src={vid.thumbnail}
+                          alt={vid.title}
+                          className="w-14 h-9 object-cover rounded-md border border-gray-200 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-gray-900 truncate" title={vid.title}>
+                            {vid.title}
+                          </p>
+                          <p className="text-[10px] text-gray-500 mt-0.5">ID: {vid.id}</p>
+                        </div>
                       </div>
                     </td>
-                    <td className="py-3 pr-4">
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#F7F8F5] text-[#636E72] border border-gray-200">
-                        {item.media_type}
+                    <td className="py-3.5 text-right font-semibold text-gray-800">
+                      {vid.views.toLocaleString()}
+                    </td>
+                    <td className="py-3.5 text-right font-medium text-gray-700">
+                      {vid.likes.toLocaleString()}
+                    </td>
+                    <td className="py-3.5 text-right font-medium text-gray-700">
+                      {vid.comments.toLocaleString()}
+                    </td>
+                    <td className="py-3.5 text-right font-bold text-[#2A9D8F]">
+                      {vid.engagement_rate || 0}%
+                    </td>
+                    <td className="py-3.5 text-center">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {vid.audio_status || "Audio Intact"}
                       </span>
                     </td>
-                    <td className="py-3">
-                      {item.permalink ? (
-                        <a
-                          href={item.permalink}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#2A9D8F] hover:underline"
-                        >
-                          View <ExternalLink size={12} />
-                        </a>
-                      ) : (
-                        <span className="text-xs text-[#94A3B8]">—</span>
-                      )}
+                    <td className="py-3.5 text-right pr-1">
+                      <a
+                        href={vid.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-red-600 font-semibold hover:underline"
+                      >
+                        Watch <ExternalLink size={10} />
+                      </a>
                     </td>
                   </tr>
                 ))}

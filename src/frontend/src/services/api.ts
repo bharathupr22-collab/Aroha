@@ -1,5 +1,18 @@
-﻿﻿﻿// AROHA API service â€“ centralised HTTP client for backend communication
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// AROHA API service â€“ centralised HTTP client for backend communication
+function getApiBase(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    if (typeof window !== "undefined" && window.location.hostname === "127.0.0.1") {
+      return process.env.NEXT_PUBLIC_API_URL.replace("localhost", "127.0.0.1");
+    }
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== "undefined" && window.location.hostname === "127.0.0.1") {
+    return "http://127.0.0.1:8000";
+  }
+  return "http://localhost:8000";
+}
+
+const API_BASE = getApiBase();
 
 interface ApiOptions extends RequestInit {
   noAuth?: boolean;
@@ -18,28 +31,62 @@ class ApiError extends Error {
 
 async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const { noAuth, ...fetchOptions } = options;
-  const url = `${API_BASE}${path}`;
+  const baseUrl = getApiBase();
+  const url = `${baseUrl}${path}`;
 
   const headers: Record<string, string> = {
     ...(fetchOptions.headers as Record<string, string>),
   };
+
+  // If token is stored in localStorage, attach Authorization header as fallback
+  if (!noAuth && !headers["Authorization"] && typeof window !== "undefined") {
+    const token = localStorage.getItem("aroha_token");
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+  }
 
   // Don't set Content-Type for FormData (browser sets boundary automatically)
   if (!(fetchOptions.body instanceof FormData)) {
     headers["Content-Type"] = headers["Content-Type"] || "application/json";
   }
 
-  const res = await fetch(url, {
-    ...fetchOptions,
-    headers,
-    credentials: "include", // send cookies (aroha_session)
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      ...fetchOptions,
+      headers,
+      credentials: "include", // send cookies (aroha_session)
+    });
+  } catch (netErr: any) {
+    throw new ApiError(
+      0,
+      `Cannot connect to backend server at ${baseUrl}. Please ensure the FastAPI backend is running.`
+    );
+  }
 
   if (!res.ok) {
     let detail = `Request failed with status ${res.status}`;
     try {
       const body = await res.json();
-      detail = body.detail || body.message || detail;
+      if (typeof body.detail === "string") {
+        detail = body.detail;
+      } else if (Array.isArray(body.detail)) {
+        // Pydantic / FastAPI validation error list: [{ loc, msg, type }]
+        detail = body.detail
+          .map((item: any) => {
+            if (typeof item === "string") return item;
+            const field = Array.isArray(item.loc)
+              ? item.loc.filter((x: any) => x !== "body").join(".")
+              : "";
+            return field ? `${field}: ${item.msg}` : item.msg || JSON.stringify(item);
+          })
+          .join("; ");
+      } else if (body.detail && typeof body.detail === "object") {
+        detail = JSON.stringify(body.detail);
+      } else if (body.message) {
+        detail = typeof body.message === "string" ? body.message : JSON.stringify(body.message);
+      }
     } catch {
       // response wasn't JSON
     }
@@ -54,11 +101,12 @@ async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-// â”€â”€â”€ Auth â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Auth ──────────────────────────────────────────────────────────────────
 
 export interface User {
   id: number;
   name: string;
+  full_name?: string;
   email: string;
   created_at: string;
 }
@@ -69,23 +117,40 @@ export interface AuthResponse {
 }
 
 export const auth = {
-  register(data: { name: string; email: string; password: string }) {
+  async register(data: { name?: string; full_name?: string; email: string; password: string }) {
+    const displayName = (data.full_name || data.name || "").trim();
+    const payload = {
+      name: displayName,
+      full_name: displayName,
+      email: data.email.trim(),
+      password: data.password,
+    };
     return request<User>("/auth/register", {
       method: "POST",
-      body: JSON.stringify(data),
+      body: JSON.stringify(payload),
       noAuth: true,
     });
   },
 
-  login(data: { email: string; password: string }) {
-    return request<AuthResponse>("/auth/login", {
+  async login(data: { email: string; password: string }) {
+    const res = await request<AuthResponse>("/auth/login", {
       method: "POST",
-      body: JSON.stringify(data),
+      body: JSON.stringify({
+        email: data.email.trim(),
+        password: data.password,
+      }),
       noAuth: true,
     });
+    if (typeof window !== "undefined" && res?.access_token) {
+      localStorage.setItem("aroha_token", res.access_token);
+    }
+    return res;
   },
 
-  logout() {
+  async logout() {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("aroha_token");
+    }
     return request<void>("/auth/logout", { method: "POST" });
   },
 
@@ -96,7 +161,7 @@ export const auth = {
   forgotPassword(email: string) {
     return request<{ detail: string }>("/auth/forgot-password", {
       method: "POST",
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email: email.trim() }),
       noAuth: true,
     });
   },
@@ -313,6 +378,17 @@ export const links = {
 
 // â”€â”€â”€ Audio Detector â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+export interface AudioAnalyzeResult {
+  report_id?: number;
+  status: string;
+  similarity: number;
+  details?: {
+    silent_ratio?: number;
+    duration_s?: number;
+    similarity?: number;
+  };
+}
+
 export interface AudioReport {
   id: number;
   detected_status: string;
@@ -337,7 +413,7 @@ export const audio = {
     if (referenceId) {
       formData.append("reference_id", String(referenceId));
     }
-    return request<AudioReport>("/audio/analyze", {
+    return request<AudioAnalyzeResult>("/audio/analyze", {
       method: "POST",
       body: formData,
     });
@@ -550,5 +626,223 @@ export const notifications = {
   },
 };
 
+// ─── YouTube Zero-Token Auditor ──────────────────────────────────────────────
+
+export interface YouTubeAccount {
+  platform: string;
+  platform_user_id: string;
+  username: string;
+  channel_title?: string;
+  avatar_url?: string | null;
+  external_url?: string | null;
+  subscribers: number;
+  connection_status: string;
+  connected_at?: string;
+}
+
+export interface YouTubeCheckedLink {
+  url: string;
+  final_url?: string | null;
+  status_code: number | null;
+  response_time_ms: number;
+  validation_result: string;
+  is_broken: boolean;
+}
+
+export interface YouTubeVideo {
+  id: string;
+  media_id?: number;
+  title: string;
+  description?: string;
+  url: string;
+  thumbnail: string;
+  views: number;
+  likes: number;
+  comments: number;
+  duration_sec: number;
+  engagement_rate?: number;
+  audio_status: "Audio Intact" | "Audio Loss / Silent Track" | "Audio Missing / Muted" | string;
+  has_audio: boolean;
+  rms_db?: number | null;
+  silence_ratio?: number | null;
+  audio_deep_audited?: boolean;
+  offset_ms?: number | null;
+  lipsync_status?: string;
+  lipsync_confidence?: number | null;
+  lipsync_deep_audited?: boolean;
+  broken_links_count?: number;
+  checked_links?: YouTubeCheckedLink[];
+  created_at?: string;
+  published_at?: string;
+}
+
+export interface YouTubeDeepAuditResult {
+  status: string;
+  video_id: string;
+  media_id: number;
+  has_audio: boolean;
+  audio_status: string;
+  rms_db: number;
+  silence_ratio: number;
+  offset_ms: number;
+  lipsync_status: string;
+  confidence: number;
+  issues_flagged: number;
+  diagnostic: string;
+}
+
+export interface YouTubeAnalyticsSummary {
+  subscribers: number;
+  recent_views: number;
+  recent_likes: number;
+  recent_comments: number;
+  videos_scanned: number;
+  avg_engagement_rate: number;
+  unresolved_issues?: number;
+}
+
+export interface YouTubeSnapshot {
+  date: string;
+  subscribers: number;
+}
+
+export interface YouTubeAnalytics {
+  channel: {
+    username: string;
+    channel_title: string;
+    avatar_url?: string | null;
+    external_url?: string | null;
+  };
+  summary: YouTubeAnalyticsSummary;
+  videos: YouTubeVideo[];
+  history: YouTubeSnapshot[];
+}
+
+export interface YouTubeLinkCheckResult {
+  url: string;
+  status_code: number | null;
+  final_url: string | null;
+  response_time_ms: number;
+  is_broken: boolean;
+  validation_result: string;
+  issue_description?: string | null;
+}
+
+export interface YouTubeTrendArticle {
+  id: string;
+  title: string;
+  description?: string | null;
+  source: string;
+  article_url: string;
+  published_at?: string | null;
+  category: string;
+}
+
+export const youtube = {
+  connect(data: { handle: string; max_videos?: number }) {
+    return request<{
+      status: string;
+      account: YouTubeAccount;
+      stats: YouTubeAnalyticsSummary;
+      videos: YouTubeVideo[];
+      extracted_links: any[];
+    }>("/youtube/connect", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  },
+
+  getAccount() {
+    return request<YouTubeAccount>("/youtube/account");
+  },
+
+  sync() {
+    return request<{
+      status: string;
+      account: YouTubeAccount;
+      stats: YouTubeAnalyticsSummary;
+      videos: YouTubeVideo[];
+      extracted_links: any[];
+    }>("/youtube/sync", {
+      method: "POST",
+    });
+  },
+
+  getAnalytics() {
+    return request<YouTubeAnalytics>("/youtube/analytics");
+  },
+
+  getVideos() {
+    return request<YouTubeVideo[]>("/youtube/videos");
+  },
+
+  deepAudit(videoId: string) {
+    return request<YouTubeDeepAuditResult>(
+      `/youtube/deep-audit/${encodeURIComponent(videoId)}`,
+      { method: "POST" }
+    );
+  },
+
+  checkLink(url: string) {
+    return request<YouTubeLinkCheckResult>("/youtube/check-link", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+  },
+
+  getTrends(params?: { category?: string; q?: string }) {
+    const sp = new URLSearchParams();
+    if (params?.category) sp.set("category", params.category);
+    if (params?.q) sp.set("q", params.q);
+    const qs = sp.toString();
+    return request<YouTubeTrendArticle[]>(`/youtube/trends${qs ? `?${qs}` : ""}`);
+  },
+
+  disconnect() {
+    return request<{ status: string; message: string }>("/youtube/disconnect", {
+      method: "POST",
+    });
+  },
+
+  async exportDataset(): Promise<Blob> {
+    const baseUrl = getApiBase();
+    const token = typeof window !== "undefined" ? localStorage.getItem("aroha_token") : null;
+    const headers: Record<string, string> = {};
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    const res = await fetch(`${baseUrl}/youtube/export-dataset`, {
+      headers,
+      credentials: "include",
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to export dataset: status ${res.status}`);
+    }
+    return res.blob();
+  },
+
+  getDatasetStats() {
+    return request<{
+      dataset_name: string;
+      total_records: number;
+      datasets: {
+        cleaned_videos: { file: string; count: number; description: string };
+        description_urls: { file: string; count: number; description: string };
+        audio_frames: { file: string; count: number; description: string };
+        lipsync_samples: { file: string; count: number; description: string };
+      };
+      benchmarks: {
+        average_engagement_rate: number;
+        median_engagement_rate: number;
+        average_views: number;
+        median_views: number;
+        average_likes: number;
+        average_comments: number;
+      };
+      top_categories: Array<{ category: string; count: number; avg_engagement: number }>;
+    }>("/youtube/dataset-stats");
+  },
+};
+
 export { ApiError };
+
 

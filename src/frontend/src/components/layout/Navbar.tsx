@@ -1,11 +1,11 @@
-﻿﻿"use client";
+"use client";
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSidebar } from "@/hooks/useSidebar";
 import { useAuth } from "@/hooks/useAuth";
-import { notifications, instagram, type InstagramAccount } from "@/services/api";
+import { notifications, youtube, type YouTubeAccount } from "@/services/api";
 import {
   Menu,
   Search,
@@ -15,7 +15,7 @@ import {
   Settings,
   ChevronDown,
 } from "lucide-react";
-import { InstagramIcon } from "@/components/icons/InstagramIcon";
+import { YouTubeIcon } from "@/components/icons/YouTubeIcon";
 
 export default function Navbar() {
   const { setMobileOpen } = useSidebar();
@@ -24,17 +24,22 @@ export default function Navbar() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [igAccount, setIgAccount] = useState<InstagramAccount | null>(null);
+  const [ytAccount, setYtAccount] = useState<YouTubeAccount | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!user) return;
-    notifications.getSummary()
-      .then((s) => setUnreadCount(s.unread_count))
-      .catch(() => {});
-    instagram.getAccount()
-      .then((acc) => setIgAccount(acc))
-      .catch(() => setIgAccount(null));
+    const refreshHeader = () => {
+      notifications.getSummary()
+        .then((s) => setUnreadCount(s.unread_count))
+        .catch(() => {});
+      youtube.getAccount()
+        .then((acc) => setYtAccount(acc))
+        .catch(() => setYtAccount(null));
+    };
+    refreshHeader();
+    window.addEventListener("aroha:notifications-updated", refreshHeader);
+    return () => window.removeEventListener("aroha:notifications-updated", refreshHeader);
   }, [user, pathname]);
 
   // Close dropdown on outside click
@@ -82,19 +87,19 @@ export default function Navbar() {
 
         {/* Right section */}
         <div className="flex items-center gap-2">
-          {/* Instagram connection status indicator */}
+          {/* YouTube connection status indicator */}
           {user && (
             <Link
               href="/dashboard/settings"
               className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                igAccount
-                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                ytAccount
+                  ? "bg-red-50 text-red-700 border border-red-200 hover:bg-red-100"
                   : "bg-gray-100 text-gray-500 hover:bg-gray-200"
               }`}
             >
-              <InstagramIcon size={14} />
-              <span>{igAccount ? `@${igAccount.username}` : "Connect"}</span>
-              {igAccount && <span className="w-2 h-2 rounded-full bg-emerald-500" />}
+              <YouTubeIcon size={14} />
+              <span>{ytAccount ? ytAccount.username : "Connect"}</span>
+              {ytAccount && <span className="w-2 h-2 rounded-full bg-emerald-500" />}
             </Link>
           )}
 

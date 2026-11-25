@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "AROHA – AI-Powered Social Media Analyzer",
-  description: "An AI-Assisted Instagram Analytics and Multimedia Content Integrity Monitoring Platform",
+  description: "Zero-Token YouTube Analytics and Multimodal Content Integrity Monitoring Platform",
   icons: {
     icon: "/logo/favicon.svg",
   },
