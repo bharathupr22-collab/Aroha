@@ -19,14 +19,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
-  Volume2,
+  AudioWaveform,
   VolumeX,
-  Link as LinkIcon,
-  Mic,
+  Link2,
+  Scan,
   Bell,
-  Sparkles,
 } from "lucide-react";
-import { YouTubeIcon } from "@/components/icons/YouTubeIcon";
 
 function toolFor(item: IssueNotification) {
   const qs = [
@@ -36,10 +34,10 @@ function toolFor(item: IssueNotification) {
     .filter(Boolean)
     .join("&");
   if (item.issue_category === "broken_link")
-    return { label: "Broken Link Analyzer", href: `/dashboard/link-analyzer?${qs}`, Icon: LinkIcon };
+    return { label: "Broken Links", href: `/dashboard/link-analyzer?${qs}`, Icon: Link2 };
   if (item.issue_category === "audio_loss")
-    return { label: "Audio Loss Detector", href: `/dashboard/audio-loss?${qs}`, Icon: Volume2 };
-  return { label: "Lip-Sync Analyzer", href: `/dashboard/lip-sync?${qs}`, Icon: Mic };
+    return { label: "Audio Loss", href: `/dashboard/audio-loss?${qs}`, Icon: AudioWaveform };
+  return { label: "Lip-Sync", href: `/dashboard/lip-sync?${qs}`, Icon: Scan };
 }
 
 const CATEGORY_LABEL: Record<IssueNotification["issue_category"], string> = {
@@ -69,18 +67,23 @@ export default function DashboardHome() {
       }
 
       try {
+        const vids = await youtube.getVideos();
+        setVideos(vids || []);
+      } catch {
+        setVideos([]);
+      }
+
+      try {
         const an = await youtube.getAnalytics();
         setSummary(an.summary);
-        setVideos(an.videos || []);
       } catch {
         setSummary(null);
-        setVideos([]);
       }
 
       try {
         const [sum, notifs] = await Promise.all([
           notifications.getSummary(),
-          notifications.getNotifications({ limit: 10 }),
+          notifications.getNotifications({ limit: 15 }),
         ]);
         setNotifSummary(sum);
         setRecentIssues(notifs || []);
@@ -102,7 +105,7 @@ export default function DashboardHome() {
     try {
       const res = await youtube.sync();
       setScanMessage(
-        `Live scan complete for ${res.account.username}: synced ${res.videos.length} videos and verified description URLs, audio tracks & AV sync.`
+        `Scan complete for ${res.account.username}: synced ${res.videos.length} videos and verified description links, audio tracks & AV sync.`
       );
       await loadDashboardData();
       if (typeof window !== "undefined") {
@@ -124,51 +127,44 @@ export default function DashboardHome() {
       label: "Subscribers",
       value: subscribers,
       icon: Users,
-      iconColor: "text-red-600",
       sub: account ? account.username : "No channel connected",
     },
     {
       label: "Recent Video Views",
       value: totalViews,
       icon: Eye,
-      iconColor: "text-[#2A9D8F]",
       sub: "Total views across synced videos",
     },
     {
       label: "Videos Scanned",
       value: videosScanned,
       icon: Video,
-      iconColor: "text-[#A78BFA]",
       sub: "Active uploads audited",
     },
   ];
 
   return (
-    <div className="space-y-8">
-      {/* ── Section 1: Verified Channel Cards + Scan ── */}
-      <section>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+    <div className="w-full space-y-6">
+      {/* Header */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
-                YouTube Creator Dashboard
-              </h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-600 border border-red-200">
-                Zero Token
-              </span>
-            </div>
-            <p className="text-xs text-[#636E72] mt-0.5">
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+              YouTube Creator Dashboard
+            </h1>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
               {account
-                ? `Live scan & media audit for ${account.channel_title || account.username} (${account.username})`
-                : "Connect any public YouTube channel to begin zero-token live auditing"}
+                ? `Live media integrity audit for ${account.channel_title || account.username} (${account.username})`
+                : "Connect a public YouTube channel to begin zero-token automated auditing"}
             </p>
           </div>
 
           {account ? (
             <button
+              type="button"
               onClick={handleScan}
               disabled={syncing || loading}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-50 shadow-sm shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--text-primary)] text-[var(--content-bg)] hover:opacity-90 transition-opacity disabled:opacity-50 shrink-0"
             >
               <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
               {syncing ? "Scanning Channel..." : "Scan Channel"}
@@ -176,15 +172,15 @@ export default function DashboardHome() {
           ) : (
             <Link
               href="/dashboard/settings"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-red-600 transition-colors shadow-sm shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--text-primary)] text-[var(--content-bg)] hover:opacity-90 transition-opacity shrink-0"
             >
-              <YouTubeIcon size={16} /> Connect Channel
+              Connect Channel
             </Link>
           )}
         </div>
 
         {scanMessage && (
-          <p className="mb-4 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5">
+          <p className="text-xs font-medium text-[var(--text-primary)] bg-[var(--subtle-bg)] border border-[var(--border-subtle)] rounded-lg px-3.5 py-2.5">
             {scanMessage}
           </p>
         )}
@@ -193,137 +189,151 @@ export default function DashboardHome() {
           {statCards.map((card) => (
             <div
               key={card.label}
-              className="p-5 rounded-2xl bg-white border border-gray-100 shadow-sm"
+              className="p-5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-subtle)]"
             >
-              <div className="flex items-center justify-between text-[#636E72]">
-                <span className="text-xs font-semibold uppercase tracking-wider">
+              <div className="flex items-center justify-between text-[var(--text-muted)]">
+                <span className="text-xs font-medium uppercase tracking-wider">
                   {card.label}
                 </span>
-                <card.icon size={18} className={card.iconColor} />
+                <card.icon size={16} strokeWidth={1.75} />
               </div>
-              <p className="mt-4 text-3xl font-bold text-[#17212B]">
+              <p className="mt-3 text-2xl font-semibold text-[var(--text-primary)]">
                 {loading ? "—" : card.value.toLocaleString()}
               </p>
-              <p className="text-[11px] text-[#636E72] mt-1">{card.sub}</p>
+              <p className="text-xs text-[var(--text-muted)] mt-1">{card.sub}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* ── Section 2: Synced Videos & Channel Health Table ── */}
-      <section className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
+      {/* Synced Videos & Channel Health Table */}
+      <section className="p-5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-subtle)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div>
-            <h2 className="text-base font-bold text-[#17212B] flex items-center gap-2">
-              <Video size={18} className="text-red-600" />
-              Synced Videos &amp; Channel Health Table
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Synced Videos &amp; Channel Health
             </h2>
-            <p className="text-xs text-[#636E72] mt-0.5">
-              Real-time audit across uploaded videos: views, likes, comments, audio health, and description links
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Automated per-video audit across views, engagement, audio silence, AV sync, and description links
             </p>
           </div>
           {videos.length > 0 && (
-            <span className="text-xs font-semibold text-[#636E72]">
+            <span className="text-xs font-medium text-[var(--text-muted)]">
               {videos.length} videos synced
             </span>
           )}
         </div>
 
         {loading ? (
-          <p className="text-xs text-[#636E72] py-8 text-center">Loading synced videos...</p>
+          <p className="text-xs text-[var(--text-muted)] py-8 text-center">
+            Loading synced videos...
+          </p>
         ) : videos.length === 0 ? (
-          <div className="p-8 text-center rounded-2xl bg-[#F7F8F5] border border-gray-200/80">
-            <YouTubeIcon size={32} className="mx-auto text-gray-400 mb-2" />
-            <p className="text-sm font-semibold text-[#17212B]">No YouTube channel connected yet</p>
-            <p className="text-xs text-[#636E72] mt-1 mb-4">
-              Enter any public handle or channel URL to view live scanned videos and diagnostics.
+          <div className="p-8 text-center rounded-lg bg-[var(--subtle-bg)] border border-[var(--border-subtle)]">
+            <Video size={28} className="mx-auto text-[var(--text-muted)] mb-2" />
+            <p className="text-sm font-medium text-[var(--text-primary)]">
+              No YouTube channel connected
+            </p>
+            <p className="text-xs text-[var(--text-muted)] mt-1 mb-4">
+              Connect a public handle or channel URL in Settings to start auditing.
             </p>
             <Link
               href="/dashboard/settings"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--text-primary)] text-[var(--content-bg)]"
             >
-              Connect Channel Now
+              Connect Channel
             </Link>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-gray-100 text-[#636E72] font-semibold">
+                <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] font-medium">
                   <th className="pb-3 pl-1">Video</th>
                   <th className="pb-3 text-right">Views</th>
                   <th className="pb-3 text-right">Likes</th>
-                  <th className="pb-3 text-right">Comments</th>
                   <th className="pb-3 text-center">Audio Health</th>
+                  <th className="pb-3 text-center">Lip-Sync</th>
                   <th className="pb-3 text-center">Broken Links</th>
                   <th className="pb-3 text-right pr-1">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {videos.map((vid) => {
                   const isAudioIntact =
                     vid.has_audio !== false &&
                     !/missing|loss|silent/i.test(vid.audio_status || "");
+                  const hasDrift =
+                    vid.lipsync_status === "Drift Detected" ||
+                    (vid.offset_ms != null && Math.abs(vid.offset_ms) > 45);
                   return (
-                    <tr key={vid.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3.5 pl-1">
+                    <tr key={vid.id} className="hover:bg-[var(--hover-bg)] transition-colors">
+                      <td className="py-3 pl-1">
                         <div className="flex items-center gap-3 max-w-md">
                           <img
                             src={vid.thumbnail}
                             alt={vid.title}
-                            className="w-16 h-10 object-cover rounded-lg border border-gray-200 shrink-0"
+                            className="w-16 h-10 object-cover rounded-md border border-[var(--border-subtle)] shrink-0"
                           />
                           <div className="min-w-0">
-                            <p className="font-semibold text-gray-900 truncate" title={vid.title}>
+                            <p className="font-medium text-[var(--text-primary)] truncate" title={vid.title}>
                               {vid.title}
                             </p>
-                            <p className="text-[11px] text-gray-500 mt-0.5">
-                              ID: {vid.id}
-                              {vid.lipsync_status === "Drift Detected" && vid.offset_ms != null
-                                ? ` · Lip-Sync ${vid.offset_ms > 0 ? "+" : ""}${vid.offset_ms.toFixed(0)} ms`
-                                : ""}
+                            <p className="text-[11px] text-[var(--text-muted)] mt-0.5 font-mono">
+                              {vid.id}
+                              {vid.rms_db != null ? ` · ${vid.rms_db.toFixed(1)} dBFS` : ""}
                             </p>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3.5 text-right font-semibold text-gray-800">
+                      <td className="py-3 text-right font-medium text-[var(--text-primary)]">
                         {vid.views.toLocaleString()}
                       </td>
-                      <td className="py-3.5 text-right font-medium text-gray-700">
+                      <td className="py-3 text-right text-[var(--text-muted)]">
                         {vid.likes.toLocaleString()}
                       </td>
-                      <td className="py-3.5 text-right font-medium text-gray-700">
-                        {vid.comments.toLocaleString()}
-                      </td>
-                      <td className="py-3.5 text-center">
+                      <td className="py-3 text-center">
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
                             isAudioIntact
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : "bg-rose-50 text-rose-700 border border-rose-200"
+                              ? "border-[var(--border-subtle)] bg-[var(--subtle-bg)] text-emerald-700 dark:text-emerald-400"
+                              : "border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400"
                           }`}
                         >
-                          {isAudioIntact ? <Volume2 size={11} /> : <VolumeX size={11} />}
+                          {isAudioIntact ? <AudioWaveform size={11} /> : <VolumeX size={11} />}
                           {isAudioIntact ? "Audio Intact" : "Audio Loss"}
                         </span>
                       </td>
-                      <td className="py-3.5 text-center">
+                      <td className="py-3 text-center">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            (vid.broken_links_count || 0) > 0
-                              ? "bg-red-50 text-red-700 border border-red-200"
-                              : "bg-gray-100 text-gray-600"
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                            hasDrift
+                              ? "border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400"
+                              : "border-[var(--border-subtle)] bg-[var(--subtle-bg)] text-[var(--text-muted)]"
                           }`}
                         >
-                          {(vid.broken_links_count || 0)} broken
+                          {hasDrift && vid.offset_ms != null
+                            ? `Drift (${vid.offset_ms > 0 ? "+" : ""}${vid.offset_ms.toFixed(0)} ms)`
+                            : vid.lipsync_status || "In Sync"}
                         </span>
                       </td>
-                      <td className="py-3.5 text-right pr-1">
+                      <td className="py-3 text-center">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                            (vid.broken_links_count || 0) > 0
+                              ? "border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400"
+                              : "border-[var(--border-subtle)] bg-[var(--subtle-bg)] text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {vid.broken_links_count || 0} broken
+                        </span>
+                      </td>
+                      <td className="py-3 text-right pr-1">
                         <a
                           href={vid.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--hover-bg)] transition-colors"
                         >
                           Watch <ExternalLink size={11} />
                         </a>
@@ -337,36 +347,36 @@ export default function DashboardHome() {
         )}
       </section>
 
-      {/* ── Section 3: Integrated Audit Notifications ── */}
+      {/* Integrated Audit Notifications */}
       <section
         id="notifications"
-        className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm scroll-mt-20"
+        className="p-5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-subtle)] scroll-mt-16"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 className="text-base font-bold text-[#17212B] flex items-center gap-2">
-              <Bell size={18} className="text-red-600" />
-              Integrated Audit Notifications &amp; Media Alerts
+            <h2 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+              <Bell size={16} strokeWidth={1.75} />
+              Integrated Audit Notifications
             </h2>
-            <p className="text-xs text-[#636E72] mt-0.5">
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
               {notifSummary
-                ? `${notifSummary.total_issues} detected issue(s) · ${notifSummary.unresolved_issues} unresolved across YouTube descriptions, audio tracks & lip-sync`
-                : "Live alerts from the latest zero-token channel audit"}
+                ? `${notifSummary.total_issues} detected issue(s) · ${notifSummary.unresolved_issues} unresolved across descriptions, audio tracks & lip-sync`
+                : "Live alerts from the latest automated channel audit"}
             </p>
           </div>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {loading && (
-            <p className="text-xs text-[#636E72] py-4 text-center">
+            <p className="text-xs text-[var(--text-muted)] py-4 text-center">
               Loading audit notifications...
             </p>
           )}
           {!loading && recentIssues.length === 0 && (
-            <div className="flex items-center gap-3 p-4 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-900">
-              <CheckCircle2 size={20} className="text-emerald-600 shrink-0" />
-              <p className="text-xs font-medium">
-                No issues detected — all audited description links and audio streams are healthy!
+            <div className="flex items-center gap-3 p-4 rounded-lg bg-[var(--subtle-bg)] border border-[var(--border-subtle)]">
+              <CheckCircle2 size={18} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <p className="text-xs text-[var(--text-primary)]">
+                No issues detected across audited description links, audio streams, and AV sync.
               </p>
             </div>
           )}
@@ -376,57 +386,39 @@ export default function DashboardHome() {
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col sm:flex-row sm:items-center gap-3 p-4 rounded-2xl border border-gray-100 hover:border-gray-200 transition-colors"
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--subtle-bg)]/50"
                 >
                   <div className="flex items-start gap-3 flex-1 min-w-0">
-                    <span
-                      className={`mt-0.5 w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                        item.severity === "critical"
-                          ? "bg-rose-50 text-rose-600"
-                          : item.severity === "warning"
-                            ? "bg-amber-50 text-amber-600"
-                            : "bg-sky-50 text-sky-600"
-                      }`}
-                    >
-                      <AlertTriangle size={16} />
+                    <span className="mt-0.5 w-7 h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--card-bg)] flex items-center justify-center shrink-0 text-red-600 dark:text-red-400">
+                      <AlertTriangle size={14} />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold text-[#17212B]">
+                        <p className="text-xs font-semibold text-[var(--text-primary)]">
                           {item.title}
                         </p>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F7F8F5] text-[#636E72] border border-gray-200">
+                        <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-[var(--card-bg)] text-[var(--text-muted)] border border-[var(--border-subtle)]">
                           {CATEGORY_LABEL[item.issue_category]}
                         </span>
                         {item.http_status && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700">
+                          <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/60">
                             HTTP {item.http_status}
                           </span>
                         )}
-                        {item.is_resolved && (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
-                            Resolved
-                          </span>
-                        )}
                       </div>
-                      <p className="text-xs text-[#636E72] mt-0.5 line-clamp-2">
+                      <p className="text-xs text-[var(--text-muted)] mt-0.5 line-clamp-2">
                         {item.description}
                       </p>
-                      {item.recommendation && (
-                        <p className="text-[11px] text-teal-700 mt-1 font-medium">
-                          Fix: {item.recommendation}
-                        </p>
-                      )}
-                      <p className="text-[10px] text-[#94A3B8] mt-1">
+                      <p className="text-[10px] text-[var(--text-muted)] mt-1">
                         Audited {new Date(item.analysis_timestamp).toLocaleString()}
                       </p>
                     </div>
                   </div>
                   <Link
                     href={tool.href}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#17212B] text-white hover:bg-red-600 transition-colors shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--card-bg)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:bg-[var(--hover-bg)] transition-colors shrink-0"
                   >
-                    <tool.Icon size={14} />
+                    <tool.Icon size={13} />
                     Open Tool
                   </Link>
                 </div>

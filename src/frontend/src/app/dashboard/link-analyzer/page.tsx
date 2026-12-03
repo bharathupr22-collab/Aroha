@@ -10,15 +10,13 @@ import {
   type YouTubeLinkCheckResult,
 } from "@/services/api";
 import {
-  Link as LinkIcon,
+  Link2,
   AlertTriangle,
   CheckCircle2,
-  HelpCircle,
   Loader2,
   RefreshCw,
   ExternalLink,
   Search,
-  Zap,
   Globe,
 } from "lucide-react";
 
@@ -45,7 +43,6 @@ function LinkAnalyzerContent() {
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
 
-  // Single URL Live Checker state
   const [singleUrlInput, setSingleUrlInput] = useState("");
   const [checkingSingle, setCheckingSingle] = useState(false);
   const [singleResult, setSingleResult] = useState<YouTubeLinkCheckResult | null>(null);
@@ -62,7 +59,6 @@ function LinkAnalyzerContent() {
       setVideos(vids || []);
       setIssues(notifs || []);
 
-      // Extract links from all video descriptions and map with notifications
       const extracted: ExtractedLinkItem[] = [];
       const notifUrlMap = new Map<string, IssueNotification>();
       for (const iss of notifs || []) {
@@ -84,7 +80,12 @@ function LinkAnalyzerContent() {
               statusCode: cl.status_code ?? matchedIssue?.http_status ?? null,
               responseTimeMs: cl.response_time_ms || matchedIssue?.analysis_report?.response_time_ms || 0,
               isBroken: cl.is_broken || !!matchedIssue,
-              statusText: cl.is_broken || !!matchedIssue ? "Broken" : "Valid",
+              statusText:
+                cl.is_broken || !!matchedIssue
+                  ? "Broken"
+                  : cl.validation_result === "unverified"
+                    ? "Unverified"
+                    : "Valid",
               checkedAt: matchedIssue?.analysis_timestamp || new Date().toISOString(),
             });
           }
@@ -131,6 +132,9 @@ function LinkAnalyzerContent() {
     try {
       await youtube.sync();
       await loadData();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("aroha:notifications-updated"));
+      }
     } catch {
       // ignore
     } finally {
@@ -159,61 +163,53 @@ function LinkAnalyzerContent() {
   const totalLinks = linksList.length;
   const brokenLinks = linksList.filter((l) => l.isBroken).length;
   const validLinks = totalLinks - brokenLinks;
-  const flaggedIssues = brokenLinks;
+  const flaggedIssues = issues.length || brokenLinks;
 
   const counters = [
     {
       label: "Description Links Scanned",
       value: totalLinks,
-      icon: LinkIcon,
-      iconColor: "text-[#2A9D8F]",
+      icon: Link2,
       sub: `Across ${videos.length} videos`,
     },
     {
-      label: "Valid 200 OK Links",
+      label: "Healthy / Reachable",
       value: validLinks,
       icon: CheckCircle2,
-      iconColor: "text-emerald-600",
-      sub: "Active healthy destinations",
+      sub: "Valid or access-gated URLs",
     },
     {
       label: "Broken / Unreachable",
       value: brokenLinks,
       icon: AlertTriangle,
-      iconColor: "text-red-600",
-      sub: "Returns 404, 500, or error",
+      sub: "Returns 404, 410, or DNS error",
     },
     {
-      label: "Active Flagged Alerts",
+      label: "Active Alerts",
       value: flaggedIssues,
       icon: Globe,
-      iconColor: "text-amber-500",
-      sub: "Issues in notification tray",
+      sub: "Logged in notification tray",
     },
   ];
 
   return (
-    <div className="space-y-8 max-w-6xl mx-auto">
+    <div className="w-full space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-[#17212B] tracking-tight">
-              YouTube Broken Link Analyzer
-            </h1>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
-              Live HTTP Verification
-            </span>
-          </div>
-          <p className="text-xs text-[#636E72] mt-1">
-            Real-time HTTP health, redirect chain analysis, and latency metrics for URLs in YouTube video descriptions
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+            Broken Link Analyzer
+          </h1>
+          <p className="text-xs text-[var(--text-muted)] mt-0.5">
+            Live HTTP health, redirect tracking, and latency metrics for outbound URLs in synced YouTube descriptions
           </p>
         </div>
 
         <button
+          type="button"
           onClick={handleRescan}
           disabled={scanning || loading}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-red-600 text-white hover:bg-red-700 transition-colors disabled:opacity-50 shrink-0 shadow-sm"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[var(--text-primary)] text-[var(--content-bg)] hover:opacity-90 transition-opacity disabled:opacity-50 shrink-0"
         >
           <RefreshCw size={14} className={scanning ? "animate-spin" : ""} />
           {scanning ? "Auditing Links..." : "Re-Audit All Descriptions"}
@@ -225,95 +221,93 @@ function LinkAnalyzerContent() {
         {counters.map((card) => (
           <div
             key={card.label}
-            className="p-5 rounded-2xl bg-white border border-gray-100 shadow-sm"
+            className="p-5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-subtle)]"
           >
-            <div className="flex items-center justify-between text-[#636E72]">
-              <span className="text-xs font-semibold uppercase tracking-wider">
+            <div className="flex items-center justify-between text-[var(--text-muted)]">
+              <span className="text-xs font-medium uppercase tracking-wider">
                 {card.label}
               </span>
-              <card.icon size={18} className={card.iconColor} />
+              <card.icon size={16} strokeWidth={1.75} />
             </div>
-            <p className="mt-3 text-3xl font-extrabold text-[#17212B]">
+            <p className="mt-3 text-2xl font-semibold text-[var(--text-primary)]">
               {loading ? "—" : card.value.toLocaleString()}
             </p>
-            <p className="text-[11px] text-[#636E72] mt-1">{card.sub}</p>
+            <p className="text-xs text-[var(--text-muted)] mt-1">{card.sub}</p>
           </div>
         ))}
       </div>
 
-      {/* Live Custom URL Checker Input */}
-      <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm space-y-4">
+      {/* Live Single URL Validator */}
+      <div className="p-5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-subtle)] space-y-3">
         <div>
-          <h2 className="text-base font-bold text-[#17212B] flex items-center gap-2">
-            <Zap size={18} className="text-[#E9B44C]" />
-            Live Custom URL Validator
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            Live URL Health Validator
           </h2>
-          <p className="text-xs text-[#636E72] mt-0.5">
-            Test any single link live to check HTTP status code, final destination redirect, and latency (ms)
+          <p className="text-xs text-[var(--text-muted)] mt-0.5">
+            Check HTTP status code, final redirect target, and response latency for any URL
           </p>
         </div>
 
-        <form onSubmit={handleCheckSingleLink} className="flex flex-col sm:flex-row gap-3">
+        <form onSubmit={handleCheckSingleLink} className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
-            <LinkIcon size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <Link2 size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="url"
-              placeholder="https://example.com/any-product-or-affiliate-link"
+              placeholder="https://example.com/partner-link"
               value={singleUrlInput}
               onChange={(e) => setSingleUrlInput(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#F7F8F5] border border-gray-200 text-xs text-[#17212B] focus:outline-none focus:ring-2 focus:ring-[#2A9D8F]/30 focus:border-[#2A9D8F]"
+              className="w-full pl-9 pr-4 py-2 rounded-lg bg-[var(--subtle-bg)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-neutral-500"
             />
           </div>
           <button
             type="submit"
             disabled={checkingSingle}
-            className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-[#17212B] hover:bg-[#2A9D8F] transition-colors disabled:opacity-50 shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-[var(--text-primary)] text-[var(--content-bg)] hover:opacity-90 transition-opacity disabled:opacity-50 shrink-0"
           >
             {checkingSingle ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
-            Validate Link Live
+            Validate URL
           </button>
         </form>
 
         {singleError && (
-          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-            <AlertTriangle size={15} className="shrink-0 text-red-600" />
+          <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-400 flex items-center gap-2">
+            <AlertTriangle size={14} className="shrink-0" />
             <span>{singleError}</span>
           </div>
         )}
 
         {singleResult && (
-          <div className="p-4 rounded-2xl bg-[#F7F8F5] border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="p-3.5 rounded-lg bg-[var(--subtle-bg)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2">
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase border ${
                     singleResult.is_broken
-                      ? "bg-red-50 text-red-700 border border-red-200"
-                      : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      ? "bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border-red-200 dark:border-red-900/60"
+                      : "bg-[var(--card-bg)] text-emerald-700 dark:text-emerald-400 border-[var(--border-subtle)]"
                   }`}
                 >
                   {singleResult.is_broken ? "Broken / Unreachable" : "Valid Link"}
                 </span>
-                <span className="text-xs font-mono font-bold text-gray-900">
-                  HTTP {singleResult.status_code ?? "Timeout / DNS Error"}
+                <span className="text-xs font-mono font-semibold text-[var(--text-primary)]">
+                  HTTP {singleResult.status_code ?? "DNS / Timeout"}
                 </span>
-                <span className="text-[11px] text-gray-500 font-medium">
-                  • {singleResult.response_time_ms.toFixed(0)} ms
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  · {singleResult.response_time_ms.toFixed(0)} ms
                 </span>
               </div>
-              <p className="text-xs font-medium text-gray-800 break-all">{singleResult.url}</p>
+              <p className="text-xs text-[var(--text-primary)] break-all">{singleResult.url}</p>
               {singleResult.final_url && singleResult.final_url !== singleResult.url && (
-                <p className="text-[11px] text-teal-700 break-all">
-                  → Redirects to: {singleResult.final_url}
+                <p className="text-[11px] text-[var(--text-muted)] break-all">
+                  Redirects to: {singleResult.final_url}
                 </p>
               )}
             </div>
-
             <a
               href={singleResult.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-gray-200 text-gray-800 hover:bg-gray-50 transition-colors shrink-0"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--card-bg)] border border-[var(--border-subtle)] text-[var(--text-primary)] shrink-0"
             >
               Visit <ExternalLink size={12} />
             </a>
@@ -322,43 +316,39 @@ function LinkAnalyzerContent() {
       </div>
 
       {/* Extracted Description Links Table */}
-      <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm">
+      <div className="p-5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-subtle)]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <div>
-            <h2 className="text-base font-bold text-[#17212B]">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               YouTube Video Description Links
             </h2>
-            <p className="text-xs text-[#636E72] mt-0.5">
-              Every URL extracted from connected channel uploads with source video title and live response verification
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Extracted URLs across connected uploads with HTTP status and response latency
             </p>
           </div>
           {linksList.length > 0 && (
-            <span className="text-xs font-semibold text-[#636E72]">
+            <span className="text-xs font-medium text-[var(--text-muted)]">
               {linksList.length} links tracked
             </span>
           )}
         </div>
 
         {loading ? (
-          <p className="text-xs text-[#636E72] py-10 text-center">
-            <Loader2 size={20} className="animate-spin mx-auto mb-2 text-red-600" />
+          <p className="text-xs text-[var(--text-muted)] py-10 text-center">
             Loading extracted description links...
           </p>
         ) : linksList.length === 0 ? (
-          <div className="py-12 text-center space-y-2">
-            <CheckCircle2 size={32} className="mx-auto text-emerald-500" />
-            <p className="font-bold text-sm text-[#17212B]">
+          <div className="py-10 text-center space-y-2">
+            <CheckCircle2 size={28} className="mx-auto text-emerald-600 dark:text-emerald-400" />
+            <p className="font-medium text-sm text-[var(--text-primary)]">
               No URLs found in scanned video descriptions
-            </p>
-            <p className="text-xs text-gray-400">
-              When video descriptions include external links (e.g. websites, social channels, or affiliate stores), they are audited here automatically.
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto mt-2">
+          <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-gray-100 text-[#636E72] font-semibold">
+                <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)] font-medium">
                   <th className="pb-3 pl-1">URL</th>
                   <th className="pb-3">Source Video</th>
                   <th className="pb-3 text-center">HTTP Status</th>
@@ -367,44 +357,46 @@ function LinkAnalyzerContent() {
                   <th className="pb-3 text-right pr-1">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-[var(--border-subtle)]">
                 {linksList.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 pl-1 max-w-xs">
-                      <p className="font-medium text-gray-900 break-all">
+                  <tr key={item.id} className="hover:bg-[var(--hover-bg)] transition-colors">
+                    <td className="py-3 pl-1 max-w-md">
+                      <p className="font-medium text-[var(--text-primary)] break-all">
                         {item.url}
                       </p>
                     </td>
-                    <td className="py-3.5 max-w-xs">
-                      <p className="text-gray-700 font-medium truncate" title={item.videoTitle}>
+                    <td className="py-3 max-w-xs">
+                      <p className="text-[var(--text-muted)] truncate" title={item.videoTitle}>
                         {item.videoTitle}
                       </p>
                     </td>
-                    <td className="py-3.5 text-center font-mono font-bold">
+                    <td className="py-3 text-center font-mono font-semibold text-[var(--text-primary)]">
                       {item.statusCode ?? "—"}
                     </td>
-                    <td className="py-3.5 text-center">
+                    <td className="py-3 text-center">
                       <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${
                           item.isBroken
-                            ? "bg-red-50 text-red-700 border border-red-200"
-                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            ? "border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400"
+                            : item.statusText === "Unverified"
+                              ? "border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400"
+                              : "border-[var(--border-subtle)] bg-[var(--subtle-bg)] text-emerald-700 dark:text-emerald-400"
                         }`}
                       >
-                        {item.isBroken ? "Broken" : "Valid"}
+                        {item.statusText}
                       </span>
                     </td>
-                    <td className="py-3.5 text-right font-mono text-gray-600">
+                    <td className="py-3 text-right font-mono text-[var(--text-muted)]">
                       {item.responseTimeMs ? `${item.responseTimeMs.toFixed(0)} ms` : "—"}
                     </td>
-                    <td className="py-3.5 text-right pr-1">
+                    <td className="py-3 text-right pr-1">
                       <a
                         href={item.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[#2A9D8F] font-semibold hover:underline"
+                        className="inline-flex items-center gap-1 text-[var(--text-primary)] font-medium hover:underline"
                       >
-                        Test <ExternalLink size={10} />
+                        Open <ExternalLink size={10} />
                       </a>
                     </td>
                   </tr>
@@ -415,42 +407,44 @@ function LinkAnalyzerContent() {
         )}
       </div>
 
-      {/* Flagged Issue Cards if any */}
+      {/* Flagged Issue Cards */}
       {issues.length > 0 && (
-        <div className="p-6 rounded-3xl bg-white border border-gray-100 shadow-sm space-y-4">
-          <h2 className="text-base font-bold text-[#17212B] flex items-center gap-2">
-            <AlertTriangle size={18} className="text-red-600" />
+        <div className="p-5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-subtle)] space-y-3">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <AlertTriangle size={16} className="text-red-600 dark:text-red-400" />
             Flagged Broken Links in Descriptions ({issues.length})
           </h2>
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {issues.map((iss) => (
               <div
                 key={iss.id}
-                className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                className={`p-3.5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                   targetIssueId === String(iss.id)
-                    ? "border-red-500 ring-2 ring-red-500/20 bg-red-50/20"
-                    : "border-gray-100 bg-[#F7F8F5]"
+                    ? "border-red-500 bg-red-50/40 dark:bg-red-950/20"
+                    : "border-[var(--border-subtle)] bg-[var(--subtle-bg)]"
                 }`}
               >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-red-700">{iss.title}</span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-xs text-red-700 dark:text-red-400">
+                      {iss.title}
+                    </span>
                     {iss.http_status && (
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold">
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/60 font-semibold">
                         HTTP {iss.http_status}
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-gray-700 mt-1 break-all font-mono">
+                  <p className="text-xs text-[var(--text-primary)] mt-1 break-all font-mono">
                     {iss.detected_url}
                   </p>
-                  <p className="text-[11px] text-gray-500 mt-0.5">{iss.description}</p>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{iss.description}</p>
                 </div>
                 <a
                   href={iss.detected_url || "#"}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-gray-200 text-gray-800 hover:bg-gray-50 shrink-0"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--card-bg)] border border-[var(--border-subtle)] text-[var(--text-primary)] shrink-0"
                 >
                   Verify <ExternalLink size={11} />
                 </a>
@@ -467,8 +461,8 @@ export default function LinkAnalyzerPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-8 text-center">
-          <Loader2 className="animate-spin mx-auto text-red-600" />
+        <div className="p-8 text-center text-xs text-[var(--text-muted)]">
+          Loading Broken Link Analyzer...
         </div>
       }
     >

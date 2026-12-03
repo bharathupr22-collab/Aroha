@@ -1,252 +1,262 @@
-﻿"use client";
+"use client";
 
-import React, { useState, useEffect } from "react";
+import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSidebar } from "@/hooks/useSidebar";
 import { useAuth } from "@/hooks/useAuth";
-import { notifications, youtube, type YouTubeAccount } from "@/services/api";
+import { notifications, instagram, type InstagramAccount } from "@/services/api";
+import { useTheme } from "@/hooks/useTheme";
 import {
   Home,
   BarChart3,
-  LinkIcon,
-  Volume2,
-  Mic,
+  Link2,
+  AudioWaveform,
+  Scan,
   Newspaper,
   Settings,
+  Sun,
+  Moon,
+  Monitor,
   User,
-  ChevronLeft,
-  ChevronRight,
+  PanelLeft,
+  PanelLeftClose,
   X,
   LogIn,
 } from "lucide-react";
-import { YouTubeIcon } from "@/components/icons/YouTubeIcon";
+import { InstagramIcon } from "@/components/icons/InstagramIcon";
 
 interface NavItem {
   label: string;
   href: string;
   icon: React.ElementType;
   requiresAuth?: boolean;
-  showBadge?: boolean;
 }
 
 const navItems: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: Home, requiresAuth: true },
   { label: "Analytics", href: "/dashboard/analytics", icon: BarChart3, requiresAuth: true },
-  { label: "Broken Link Analyzer", href: "/dashboard/link-analyzer", icon: LinkIcon, requiresAuth: true },
-  { label: "Audio Loss Detector", href: "/dashboard/audio-loss", icon: Volume2, requiresAuth: true },
-  { label: "Lip-Sync Analyzer", href: "/dashboard/lip-sync", icon: Mic, requiresAuth: true },
+  { label: "Broken Links", href: "/dashboard/link-analyzer", icon: Link2, requiresAuth: true },
+  { label: "Audio Loss", href: "/dashboard/audio-loss", icon: AudioWaveform, requiresAuth: true },
+  { label: "Lip-Sync", href: "/dashboard/lip-sync", icon: Scan, requiresAuth: true },
   { label: "Trends & News", href: "/dashboard/trends", icon: Newspaper },
 ];
 
-const bottomItems: NavItem[] = [
-  { label: "Settings", href: "/dashboard/settings", icon: Settings, requiresAuth: true },
-  { label: "Profile", href: "/dashboard/profile", icon: User, requiresAuth: true },
-];
-
 export default function Sidebar() {
-  const { expanded, toggle, mobileOpen, setMobileOpen } = useSidebar();
+  const { expanded, toggle, collapse, mobileOpen, setMobileOpen } = useSidebar();
   const pathname = usePathname();
   const { user } = useAuth();
-  const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [ytAccount, setYtAccount] = useState<YouTubeAccount | null>(null);
-
-  useEffect(() => {
-    if (!user) return;
-    const fetchStatus = () => {
-      notifications.getSummary()
-        .then((s) => setUnreadCount(s.unread_count))
-        .catch(() => {});
-      youtube.getAccount()
-        .then((acc) => setYtAccount(acc))
-        .catch(() => setYtAccount(null));
-    };
-    fetchStatus();
-    const interval = setInterval(fetchStatus, 15000);
-    return () => clearInterval(interval);
-  }, [user, pathname]);
+  const { theme, cycleTheme } = useTheme();
 
   const isActive = (href: string) => {
     if (href === "/dashboard") return pathname === "/dashboard";
     return pathname.startsWith(href);
   };
 
-  const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#17212B] text-white">
-      {/* Logo area */}
-      <div className="flex items-center h-16 px-4 border-b border-white/10 shrink-0">
-        <Link href="/dashboard" className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[#2A9D8F] to-[#A78BFA] flex items-center justify-center shrink-0">
-            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
-              <path d="M12 3L4 21h3.5l1.5-3.8h6L16.5 21H20L12 3z" fill="white" />
-              <path d="M12 9.5L9.5 15.5h5L12 9.5z" fill="#17212B" />
-              <rect x="9" y="14" width="6" height="1" rx="0.5" fill="#E9B44C" />
-            </svg>
-          </div>
-          {expanded && (
-            <span className="text-lg font-bold tracking-wider whitespace-nowrap overflow-hidden">
-              AROHA
-            </span>
-          )}
-        </Link>
+  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
+  const themeLabel =
+    theme === "dark" ? "Theme: Dark" : theme === "light" ? "Theme: Light" : "Theme: System";
 
-        <button
-          onClick={toggle}
-          className="ml-auto hidden lg:flex items-center justify-center w-7 h-7 rounded-md hover:bg-white/10 transition-colors"
-          aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+  const renderTooltip = (text: string, show: boolean) =>
+    show ? (
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-2.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900 border border-neutral-800 dark:border-neutral-200 opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-[60]"
+      >
+        {text}
+      </span>
+    ) : null;
+
+  const renderRailContent = (isMobileDrawer: boolean) => {
+    const showLabels = isMobileDrawer || expanded;
+    const showTooltip = !isMobileDrawer && !expanded;
+
+    return (
+      <div className="flex flex-col h-full bg-[var(--sidebar-bg)] text-[var(--text-primary)] border-r border-[var(--border-subtle)] select-none">
+        {/* Top-left toggle row */}
+        <div
+          className={`flex items-center h-13 shrink-0 border-b border-[var(--border-subtle)] ${
+            showLabels ? "justify-between px-3" : "justify-center px-1.5"
+          }`}
         >
-          {expanded ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
-        </button>
-
-        <button
-          onClick={() => setMobileOpen(false)}
-          className="ml-auto lg:hidden flex items-center justify-center w-7 h-7 rounded-md hover:bg-white/10 transition-colors"
-          aria-label="Close menu"
-        >
-          <X size={16} />
-        </button>
-      </div>
-
-      {/* Nav items */}
-      <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = isActive(item.href);
-          const needsAuth = item.requiresAuth && !user;
-
-          return (
+          {showLabels && (
             <Link
-              key={item.href}
-              href={needsAuth ? "/login" : item.href}
-              onClick={() => setMobileOpen(false)}
-              className={`
-                group relative flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200
-                ${active
-                  ? "bg-[#2A9D8F]/20 text-[#2A9D8F]"
-                  : "text-gray-400 hover:bg-white/5 hover:text-white"
-                }
-              `}
-              title={!expanded ? item.label : undefined}
+              href="/dashboard"
+              onClick={collapse}
+              className="flex items-center gap-2.5 min-w-0 px-1"
             >
-              <div className="relative shrink-0">
-                <Icon
-                  size={20}
-                  className={`${active ? "text-[#2A9D8F]" : "text-gray-400 group-hover:text-white"}`}
-                />
-                {!expanded && item.showBadge && unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-red-500 border border-[#17212B]" />
-                )}
-              </div>
-
-              {expanded && (
-                <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="text-sm font-medium whitespace-nowrap overflow-hidden">
-                    {item.label}
-                  </span>
-                  {item.showBadge && unreadCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500 text-white">
-                      {unreadCount}
-                    </span>
-                  )}
-                </div>
-              )}
-            </Link>
-          );
-        })}
-      </nav>
-
-      {/* Connect YouTube button & Bottom Items */}
-      <div className="px-2 py-2 border-t border-white/10">
-        {user && (
-          <Link
-            href="/dashboard/settings"
-            onClick={() => setMobileOpen(false)}
-            className={`
-              flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200
-              ${ytAccount ? "text-red-400 hover:bg-white/5" : "text-gray-400 hover:bg-white/5 hover:text-white"}
-            `}
-            title={!expanded ? (ytAccount ? `${ytAccount.username} (Connected)` : "Connect YouTube") : undefined}
-          >
-            <YouTubeIcon size={20} className="shrink-0" />
-            {expanded && (
-              <span className="text-sm font-medium whitespace-nowrap truncate">
-                {ytAccount ? ytAccount.username : "Connect YouTube"}
+              <span className="w-6 h-6 rounded-md border border-[var(--border-subtle)] bg-[var(--card-bg)] flex items-center justify-center text-xs font-bold tracking-tight shrink-0">
+                A
               </span>
-            )}
-          </Link>
-        )}
-
-        {bottomItems.map((item) => {
-          const Icon = item.icon;
-          const active = isActive(item.href);
-          const needsAuth = item.requiresAuth && !user;
-
-          return (
-            <Link
-              key={item.href}
-              href={needsAuth ? "/login" : item.href}
-              onClick={() => setMobileOpen(false)}
-              className={`
-                flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200
-                ${active
-                  ? "bg-[#2A9D8F]/20 text-[#2A9D8F]"
-                  : "text-gray-400 hover:bg-white/5 hover:text-white"
-                }
-              `}
-              title={!expanded ? item.label : undefined}
-            >
-              <Icon size={20} className="shrink-0" />
-              {expanded && (
-                <span className="text-sm font-medium whitespace-nowrap">{item.label}</span>
-              )}
+              <span className="text-sm font-semibold tracking-wide truncate">
+                AROHA
+              </span>
             </Link>
-          );
-        })}
+          )}
 
-        {!user && (
+          {!isMobileDrawer ? (
+            <button
+              type="button"
+              onClick={toggle}
+              className="group relative flex items-center justify-center w-9 h-9 rounded-lg text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] transition-colors duration-150"
+              aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+              title={expanded ? "Collapse sidebar" : "Expand sidebar"}
+            >
+              {expanded ? <PanelLeftClose size={18} strokeWidth={1.75} /> : <PanelLeft size={18} strokeWidth={1.75} />}
+              {renderTooltip("Open sidebar", showTooltip)}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center justify-center w-9 h-9 rounded-lg text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] transition-colors duration-150"
+              aria-label="Close navigation drawer"
+            >
+              <X size={18} strokeWidth={1.75} />
+            </button>
+          )}
+        </div>
+
+        {/* Main Navigation Items (exact order) */}
+        <nav className="flex-1 py-2.5 px-1.5 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.href);
+            const targetHref = item.requiresAuth && !user ? "/login" : item.href;
+
+            return (
+              <Link
+                key={item.href}
+                href={targetHref}
+                onClick={collapse}
+                aria-label={item.label}
+                className={`group relative flex items-center h-9 rounded-lg transition-colors duration-150 ${
+                  showLabels ? "gap-3 px-2.5 justify-start" : "justify-center px-0"
+                } ${
+                  active
+                    ? "bg-[var(--active-bg)] text-[var(--text-primary)] font-medium"
+                    : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Icon size={18} strokeWidth={1.75} className="shrink-0" />
+                {showLabels && (
+                  <span className="text-sm truncate">{item.label}</span>
+                )}
+                {renderTooltip(item.label, showTooltip)}
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Bottom Section: Settings -> Theme Switch -> User Profile */}
+        <div className="py-2.5 px-1.5 space-y-1 border-t border-[var(--border-subtle)] shrink-0">
           <Link
-            href="/login"
-            onClick={() => setMobileOpen(false)}
-            className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-[#E9B44C] hover:bg-[#E9B44C]/10 transition-all duration-200"
-            title={!expanded ? "Log In" : undefined}
+            href={user ? "/dashboard/settings" : "/login"}
+            onClick={collapse}
+            aria-label="Settings"
+            className={`group relative flex items-center h-9 rounded-lg transition-colors duration-150 ${
+              showLabels ? "gap-3 px-2.5 justify-start" : "justify-center px-0"
+            } ${
+              isActive("/dashboard/settings")
+                ? "bg-[var(--active-bg)] text-[var(--text-primary)] font-medium"
+                : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+            }`}
           >
-            <LogIn size={20} className="shrink-0" />
-            {expanded && (
-              <span className="text-sm font-medium whitespace-nowrap">Log In</span>
-            )}
+            <InstagramIcon size={20} className="shrink-0" />
+            <Settings size={18} strokeWidth={1.75} className="shrink-0" />
+            {showLabels && <span className="text-sm truncate">Settings</span>}
+            {renderTooltip("Settings", showTooltip)}
           </Link>
-        )}
+
+          <button
+            type="button"
+            onClick={cycleTheme}
+            aria-label={themeLabel}
+            className={`group relative w-full flex items-center h-9 rounded-lg transition-colors duration-150 text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] ${
+              showLabels ? "gap-3 px-2.5 justify-start" : "justify-center px-0"
+            }`}
+          >
+            <ThemeIcon size={18} strokeWidth={1.75} className="shrink-0" />
+            {showLabels && <span className="text-sm truncate">{themeLabel}</span>}
+            {renderTooltip(`${themeLabel} (click to switch)`, showTooltip)}
+          </button>
+
+          {user ? (
+            <Link
+              href="/dashboard/profile"
+              onClick={collapse}
+              aria-label="Profile"
+              className={`group relative flex items-center h-9 rounded-lg transition-colors duration-150 ${
+                showLabels ? "gap-3 px-2.5 justify-start" : "justify-center px-0"
+              } ${
+                isActive("/dashboard/profile")
+                  ? "bg-[var(--active-bg)] text-[var(--text-primary)] font-medium"
+                  : "text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <User size={18} strokeWidth={1.75} className="shrink-0" />
+              {showLabels && (
+                <span className="text-sm truncate">{user.name || "Profile"}</span>
+              )}
+              {renderTooltip(user.name ? `Profile (${user.name})` : "Profile", showTooltip)}
+            </Link>
+          ) : (
+            <Link
+              href="/login"
+              onClick={collapse}
+              aria-label="Sign In"
+              className={`group relative flex items-center h-9 rounded-lg transition-colors duration-150 text-[var(--text-muted)] hover:bg-[var(--hover-bg)] hover:text-[var(--text-primary)] ${
+                showLabels ? "gap-3 px-2.5 justify-start" : "justify-center px-0"
+              }`}
+            >
+              <LogIn size={18} strokeWidth={1.75} className="shrink-0" />
+              {showLabels && <span className="text-sm truncate">Sign In</span>}
+              {renderTooltip("Sign In", showTooltip)}
+            </Link>
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <>
-      <aside
-        className={`
-          hidden lg:flex flex-col fixed top-0 left-0 h-screen z-40
-          transition-all duration-300 ease-in-out
-          ${expanded ? "w-64" : "w-[72px]"}
-        `}
-      >
-        {sidebarContent}
-      </aside>
-
-      {mobileOpen && (
+      {/* Outside-click backdrop when desktop overlay sidebar is expanded */}
+      {expanded && (
         <div
-          className="fixed inset-0 bg-black/50 z-40 lg:hidden"
-          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 z-40 hidden lg:block bg-black/20 dark:bg-black/40"
+          onClick={() => collapse()}
+          aria-hidden="true"
         />
       )}
 
+      {/* Desktop persistent icon rail / overlay expanded sidebar */}
       <aside
-        className={`
-          fixed top-0 left-0 h-screen w-64 z-50 lg:hidden
-          transition-transform duration-300 ease-in-out
-          ${mobileOpen ? "translate-x-0" : "-translate-x-full"}
-        `}
+        aria-label="Main navigation"
+        className={`hidden lg:flex flex-col fixed top-0 left-0 h-screen z-50 transition-[width] duration-150 ease-out ${
+          expanded ? "w-[240px]" : "w-[54px]"
+        }`}
       >
-        {sidebarContent}
+        {renderRailContent(false)}
+      </aside>
+
+      {/* Mobile drawer backdrop */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 lg:hidden bg-black/40"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Mobile off-canvas overlay drawer */}
+      <aside
+        aria-label="Mobile navigation"
+        className={`fixed top-0 left-0 h-screen w-[240px] z-50 lg:hidden transition-transform duration-150 ease-out ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        {renderRailContent(true)}
       </aside>
     </>
   );
